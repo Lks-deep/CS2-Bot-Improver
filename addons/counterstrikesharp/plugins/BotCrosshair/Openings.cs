@@ -4,7 +4,10 @@ namespace BotCrosshair;
 
 internal readonly record struct OpeningSpawn(int Slot, Vector3 Position);
 
-internal readonly record struct OpeningRoute(string Name, Vector3 Target, Vector3? Via = null)
+internal enum DustPlan { Default, Long, DelayedLong, MidToB }
+
+internal readonly record struct OpeningRoute(string Name, Vector3 Target, Vector3? Via = null,
+    Vector3? Second = null, float Pause = 0, string? Call = null, float Timeout = DustOpenings.Duration)
 {
     public static bool Reached(Vector3 position, Vector3 point) =>
         MathF.Abs(position.Z - point.Z) < 74f &&
@@ -13,7 +16,7 @@ internal readonly record struct OpeningRoute(string Name, Vector3 Target, Vector
 
 internal static class DustOpenings
 {
-    public const float Duration = 8f;
+    public const float Duration = 15f;
     public const float InitialRun = 2.5f;
 
     private static readonly Vector3 LongDoors = new(651, 753, 4);
@@ -21,28 +24,55 @@ internal static class DustOpenings
     private static readonly Vector3 TunnelMouth = new(-1711, 1152, 35);
     private static readonly Vector3 BDoors = new(-1390, 2290, 6);
 
-    private static readonly OpeningRoute TLong = new("抢 A 大", new(905, 1033, 4), LongDoors);
+    private static readonly OpeningRoute TLong = new("抢 A 大", new(905, 1033, 4), LongDoors,
+        Call: "我去抢 A 大，手里有闪的话给我两颗。");
     private static readonly OpeningRoute TLongSupport = new("跟 A 大", new(811, 977, 3), LongDoors);
     private static readonly OpeningRoute TShort = new("A 小", new(317, 1787, 88), new(239, 1473, 3));
     private static readonly OpeningRoute TShortSupport = new("跟 A 小", new(239, 1473, 3));
     private static readonly OpeningRoute TMid = new("控中路", new(-468, 1296, -118));
     private static readonly OpeningRoute TB = new("摸 B 洞", new(-1964, 1651, 36), TunnelMouth);
+    private static readonly OpeningRoute DelayedLong = TLong with
+    {
+        Name = "第二时间打 A 大", Via = new(588, 643, 4), Second = LongDoors, Pause = 2.6f,
+        Call = "我在 A 大门外先等一下，第二时间再拉。"
+    };
+    private static readonly OpeningRoute MidB = new("中路夹 B", new(-1936, 2208, 3),
+        new(-481, 1758, -120), BDoors, Call: "我从中门转 B，B 洞可以跟进。", Timeout: 22f);
+    private static readonly OpeningRoute UpperB = new("B 洞夹 B", new(-1936, 2208, 3),
+        new(-1964, 1651, 36), Pause: 1.6f, Timeout: 22f);
+    public static readonly OpeningRoute LongFlash = new("A 大闪光支援", new(568, 389, 4), Pause: 2.7f,
+        Call: "我跟到 A 大门外支援，你们注意闪。");
+    public static readonly OpeningRoute CtLongFlash = new("A 大反清闪", new(1267, 2042, 5), Pause: 2.7f,
+        Call: "我跟过来给你们丢反清闪。");
+    public static readonly OpeningRoute SuicideAwp = new("暗道架狙", new(-474, -82, 110), Pause: 2.4f,
+        Call: "我带狙去暗道架沙地过点。");
 
-    private static readonly OpeningRoute CtLong = new("抢 A 大", new(1469, 1736, -2), LongCross);
+    public static bool IsLongFlash(OpeningRoute route) => route == LongFlash || route == CtLongFlash;
+
+    private static readonly OpeningRoute CtLong = new("抢 A 大", new(1469, 1736, -2), LongCross,
+        Call: "我抢 A 大，后面有闪可以给我反清。");
     private static readonly OpeningRoute CtLongSupport = new("补 A 大", new(1341, 1956, 0), LongCross);
     private static readonly OpeningRoute CtShort = new("守 A 小", new(425, 2222, 99));
     private static readonly OpeningRoute CtMid = new("看中门", new(-533, 2106, -119));
     private static readonly OpeningRoute CtB = new("守 B", new(-1936, 2208, 3), BDoors);
+    private static readonly OpeningRoute CtShortPush = new("A 小前压", new(317, 1787, 88), CtShort.Target,
+        Call: "我走 A 小前压一波。");
+    private static readonly OpeningRoute CtMidPush = new("中路前压", new(-481, 1758, -120), CtMid.Target,
+        Call: "我从中门前压。");
 
-    public static string Name(byte team, bool longSupport) => (team, longSupport) switch
+    public static string Name(byte team, DustPlan plan) => (team, plan) switch
     {
-        (2, true) => "先抢 A 大，中路和 B 洞留人",
-        (2, false) => "开局默认，分路控图",
-        (3, true) => "多一人补 A 大",
+        (2, DustPlan.Long) => "先抢 A 大，中路和 B 洞留人",
+        (2, DustPlan.DelayedLong) => "A 大第二时间，中路先控图",
+        (2, DustPlan.MidToB) => "中路夹 B，B 洞配合",
+        (2, _) => "开局默认，分路控图",
+        (3, DustPlan.Long) => "多一人补 A 大",
+        (3, DustPlan.DelayedLong) => "A 小拿信息",
+        (3, DustPlan.MidToB) => "中门拿信息",
         _ => "开局各守交汇口"
     };
 
-    public static Dictionary<int, OpeningRoute> Assign(byte team, bool longSupport, IEnumerable<OpeningSpawn> spawns)
+    public static Dictionary<int, OpeningRoute> Assign(byte team, DustPlan plan, IEnumerable<OpeningSpawn> spawns)
     {
         var assignments = new Dictionary<int, OpeningRoute>();
         if (team is not (2 or 3)) return assignments;
@@ -50,6 +80,7 @@ internal static class DustOpenings
         bool ct = team == 3;
         var pool = spawns.OrderBy(s => Vector3.DistanceSquared(s.Position, ct ? LongCross : LongDoors))
             .ThenBy(s => s.Slot).ToList();
+        if (pool.Count < 4 && plan is DustPlan.DelayedLong or DustPlan.MidToB) plan = DustPlan.Default;
         if (pool.Count == 0) return assignments;
         if (pool.Count == 1)
         {
@@ -63,12 +94,21 @@ internal static class DustOpenings
         pool.RemoveAt(0);
         var bestB = pool.MinBy(s => Vector3.DistanceSquared(s.Position, ct ? BDoors : TunnelMouth));
         pool.Remove(bestB);
-        assignments.Add(bestLong.Slot, ct ? CtLong : TLong);
-        assignments.Add(bestB.Slot, ct ? CtB : TB);
+        assignments.Add(bestLong.Slot, ct ? CtLong : plan == DustPlan.DelayedLong ? DelayedLong : TLong);
+        assignments.Add(bestB.Slot, ct ? CtB : plan == DustPlan.MidToB ? UpperB : TB);
 
-        OpeningRoute[] remaining = ct
-            ? (longSupport ? [CtLongSupport, CtMid, CtShort] : [CtMid, CtShort, CtShort])
-            : (longSupport ? [TLongSupport, TMid, TShort] : [TMid, TShort, TShortSupport]);
+        OpeningRoute[] remaining = (ct, plan) switch
+        {
+            (true, DustPlan.Long) => [CtLongSupport, CtMid, CtShort],
+            (true, DustPlan.DelayedLong) => [CtMid, CtShortPush, CtShort],
+            (true, DustPlan.MidToB) => [CtShort, CtMidPush, CtShort],
+            (true, _) => [CtMid, CtShort, CtShort],
+            (false, DustPlan.Long) => [TLongSupport, TMid, TShort],
+            (false, DustPlan.DelayedLong) => [TLongSupport with
+                { Via = DelayedLong.Via, Second = LongDoors, Pause = DelayedLong.Pause }, TMid, TShort],
+            (false, DustPlan.MidToB) => [MidB, MidB, UpperB],
+            _ => [TMid, TShort, TShortSupport]
+        };
         for (int i = 0; i < pool.Count && i < remaining.Length; i++)
             assignments.Add(pool[i].Slot, remaining[i]);
         return assignments;

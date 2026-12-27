@@ -20,11 +20,13 @@ public sealed partial class BotCrosshair
         public readonly nint Pawn = pawn;
         public readonly byte Team = team;
         public bool Started;
-        public bool PastWaypoint;
+        public int Leg;
+        public float PauseUntil;
         public bool Finished;
         public float NextRequest;
         public float CheckProgressAt;
         public Vector3 LastPosition;
+        public bool UtilityAttempted;
     }
 
     private readonly Dictionary<int, OpeningAssignment> openings = new();
@@ -34,7 +36,7 @@ public sealed partial class BotCrosshair
     private bool openingPending;
     private float openingStarted;
     private float announceAt;
-    private bool preferLong;
+    private int openingRound;
     private int openingRoutes, openingChats;
 
     private void ResetOpenings()
@@ -70,43 +72,79 @@ public sealed partial class BotCrosshair
         openingStarted = Server.CurrentTime;
         if (moveTo == null) return;
 
-        var teams = Utilities.GetPlayers().Where(p =>
-            p is { IsValid: true, IsBot: true, PawnIsAlive: true, TeamNum: 2 or 3 } &&
-            !p.HasBeenControlledByPlayerThisRound &&
-            p.PlayerPawn.Value is { IsValid: true, AbsOrigin: not null })
-            .GroupBy(p => p.TeamNum);
+        var teams = Utilities.GetPlayers().Where(EligibleBot).GroupBy(p => p.TeamNum);
         foreach (var team in teams)
         {
+            DustPlan plan = (DustPlan)(openingRound % 4);
             var players = team.ToDictionary(p => p.Slot);
-            var assigned = DustOpenings.Assign(team.Key, preferLong, players.Values.Select(p =>
+            var assigned = DustOpenings.Assign(team.Key, plan, players.Values.Select(p =>
                 new OpeningSpawn(p.Slot, Position(p.PlayerPawn.Value!.AbsOrigin!))));
+            if (plan == DustPlan.Long)
+            {
+                var third = assigned.FirstOrDefault(r => r.Value.Name is "控中路" or "看中门");
+                if (third.Value.Name != null && HasWeapon(players[third.Key].PlayerPawn.Value!, 43))
+                {
+                    assigned[third.Key] = team.Key == 2 ? DustOpenings.LongFlash : DustOpenings.CtLongFlash;
+                    foreach (int front in assigned.Where(r => r.Value.Name is "抢 A 大" or "跟 A 大" or "补 A 大")
+                        .Select(r => r.Key).ToArray())
+                        assigned[front] = assigned[front] with { Pause = team.Key == 2 ? 1.8f : 2.7f };
+                }
+            }
+            if (team.Key == 2 && plan == DustPlan.Default)
+            {
+                var sniper = assigned.FirstOrDefault(r => r.Value.Name == "控中路" &&
+                    HasWeapon(players[r.Key].PlayerPawn.Value!, 9));
+                if (sniper.Value.Name != null) assigned[sniper.Key] = DustOpenings.SuicideAwp;
+            }
             foreach (var entry in assigned)
                 openings.Add(entry.Key, new(entry.Value, players[entry.Key].PlayerPawn.Value!.Handle, team.Key));
             if (assigned.Count > 0)
-                openingPlans.Add(team.Key, assigned.Count < 4 ? "首段分路" : DustOpenings.Name(team.Key, preferLong));
+                openingPlans.Add(team.Key, assigned.Count < 4 ? "首段分路" :
+                    assigned.Values.Any(DustOpenings.IsLongFlash) ? "A 大双人抢位，闪光支援" : DustOpenings.Name(team.Key, plan));
         }
-        preferLong = !preferLong;
+        openingRound++;
         if (openings.Count > 0) announceAt = openingStarted + 0.55f;
     }
 
     private bool UpdateOpening(int slot, State state, CCSBot bot, Vector3 position, float now, bool danger, bool grounded)
     {
+        state.OpeningWaiting = false;
         if (openingStarted == 0 || state.OpeningEnded) return false;
         if (openings.TryGetValue(slot, out var assigned) && assigned.Pawn != state.Pawn)
             assigned = null;
-        if (danger || now - openingStarted >= DustOpenings.Duration || assigned?.Finished == true)
+        if (danger || now - openingStarted >= (assigned?.Route.Timeout ?? DustOpenings.Duration) || assigned?.Finished == true || planted)
         {
             EndOpening(slot, state, assigned);
             return false;
         }
 
         bool initialRun = now - openingStarted < DustOpenings.InitialRun;
-        if (assigned != null && moveTo != null && moveToArgument is { } goal)
+        if (assigned != null && moveTo != null)
         {
             var route = assigned.Route;
-            if (route.Via is { } via && OpeningRoute.Reached(position, via))
-                assigned.PastWaypoint = true;
-            if (OpeningRoute.Reached(position, route.Target) ||
+            Vector3? stage = assigned.Leg == 0 ? route.Via : assigned.Leg == 1 ? route.Second : null;
+            Vector3 target = stage ?? route.Target;
+            bool reached = DustOpenings.IsLongFlash(route)
+                ? Vector3.DistanceSquared(position, target) < 32f * 32f
+                : OpeningRoute.Reached(position, target);
+            if (reached && assigned.Leg == 0 && route.Pause > 0)
+            {
+                if (assigned.PauseUntil == 0) assigned.PauseUntil = now + route.Pause;
+                state.OpeningWaiting = now < assigned.PauseUntil;
+                if (state.OpeningWaiting)
+                {
+                    assigned.CheckProgressAt = now + 1.8f;
+                    assigned.LastPosition = position;
+                }
+            }
+            if (reached && !state.OpeningWaiting && stage.HasValue)
+            {
+                assigned.Leg++;
+                stage = assigned.Leg == 1 ? route.Second : null;
+                target = stage ?? route.Target;
+                reached = OpeningRoute.Reached(position, target);
+            }
+            if ((reached && !state.OpeningWaiting && !stage.HasValue) ||
                 (assigned.Started && now >= assigned.CheckProgressAt &&
                  Vector3.DistanceSquared(assigned.LastPosition, position) < 80f * 80f))
             {
@@ -118,25 +156,21 @@ public sealed partial class BotCrosshair
                 assigned.CheckProgressAt = now + 1.8f;
                 assigned.LastPosition = position;
             }
-            Vector3 target = assigned.PastWaypoint ? route.Target : route.Via ?? route.Target;
             if (!bot.IsOpeningDoor && now >= assigned.NextRequest)
             {
                 // Native behavior can replace its destination while the opener is active.
                 assigned.NextRequest = now + 0.1f;
-                try
+                if (OrderMove(bot, target) && !assigned.Started)
                 {
-                    goal.X = target.X;
-                    goal.Y = target.Y;
-                    goal.Z = target.Z;
-                    moveTo.Invoke(bot.Handle, goal.Handle, FastestRoute);
-                    if (!assigned.Started) openingRoutes++;
+                    openingRoutes++;
                     assigned.Started = true;
+                    if (route.Call is { } message) SayFor(assigned.Team, slot, message);
                 }
-                catch (Exception ex)
-                {
-                    moveTo = null;
-                    Logger.LogWarning(ex, "[Bot Studio] Native route request failed. Using engine openings.");
-                }
+            }
+            if (state.OpeningWaiting)
+            {
+                StopOpeningRun(slot, state);
+                return false;
             }
         }
         if (!initialRun && (assigned == null || moveTo == null))
@@ -155,12 +189,32 @@ public sealed partial class BotCrosshair
         return true;
     }
 
+    private bool OrderMove(CCSBot bot, Vector3 target)
+    {
+        if (moveTo == null || moveToArgument is not { } goal) return false;
+        try
+        {
+            goal.X = target.X;
+            goal.Y = target.Y;
+            goal.Z = target.Z;
+            moveTo.Invoke(bot.Handle, goal.Handle, FastestRoute);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            moveTo = null;
+            Logger.LogWarning(ex, "[Bot Studio] Native route request failed. Using engine openings.");
+            return false;
+        }
+    }
+
     private void EndOpening(int slot, State state, OpeningAssignment? assignment = null)
     {
         if (assignment == null && openings.TryGetValue(slot, out var route) && route.Pawn == state.Pawn)
             assignment = route;
         if (assignment != null) assignment.Finished = true;
         state.OpeningEnded = true;
+        state.OpeningWaiting = false;
         StopOpeningRun(slot, state);
     }
 

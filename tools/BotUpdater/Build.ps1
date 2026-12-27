@@ -3,7 +3,7 @@ param(
     [string]$Controller = 'build/controller/unpacked',
     [switch]$StageOnly,
     [switch]$ReuseStudio,
-    [string]$Notes = "Dust II 按出生位置分路，队伍聊天公布首段分工。解冻后优先跑步，接敌时减少视角切换。"
+    [string]$Notes = "Dust II 实时目击报点、第二时间打 A 大、中路夹 B、A 小逐点预瞄、队伍经济支援。每回合只选一到两个人机做热身动作。"
 )
 
 $ErrorActionPreference = 'Stop'

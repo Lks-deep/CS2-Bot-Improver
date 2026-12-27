@@ -20,11 +20,11 @@ internal static class RouteChecks
             new(4, new(-400, -720, 100)),
             new(3, new(-220, -700, 105))
         };
-        var defaultPlan = DustOpenings.Assign(2, false, tSpawns);
+        var defaultPlan = DustOpenings.Assign(2, DustPlan.Default, tSpawns);
         Expect(defaultPlan.Count == 5 && defaultPlan[1].Name == "抢 A 大" && defaultPlan[5].Name == "摸 B 洞",
             "Dust II T: Long and B slots are chosen from actual positions");
         Expect(defaultPlan[2].Name == "控中路" && defaultPlan[3].Name == "A 小", "Dust II T default covers Short and Mid");
-        var longPlan = DustOpenings.Assign(2, true, tSpawns);
+        var longPlan = DustOpenings.Assign(2, DustPlan.Long, tSpawns);
         Expect(longPlan[2].Name == "跟 A 大" && longPlan[3].Name == "控中路" && longPlan[5] == defaultPlan[5],
             "Dust II T Long pressure still covers Mid and B, with the third spawn going Mid");
         var ctSpawns = new OpeningSpawn[]
@@ -33,12 +33,44 @@ internal static class RouteChecks
             new(3, new(-140, 2220, -117)), new(2, new(35, 2285, -105)),
             new(4, new(-250, 2200, -110))
         };
-        var defense = DustOpenings.Assign(3, true, ctSpawns);
+        var defense = DustOpenings.Assign(3, DustPlan.Long, ctSpawns);
         Expect(defense[1].Name == "抢 A 大" && defense[3].Name == "看中门" && defense[5].Name == "守 B",
             "Dust II CT: fastest Long, third Mid, B-side defender");
-        Expect(DustOpenings.Assign(3, false, ctSpawns)[3].Name == "守 A 小", "Alternative CT third spawn takes Short");
-        Expect(DustOpenings.Assign(3, false, new[] { ctSpawns[1] })[5].Name == "守 B",
+        Expect(DustOpenings.Assign(3, DustPlan.Default, ctSpawns)[3].Name == "守 A 小", "Alternative CT third spawn takes Short");
+        Expect(DustOpenings.Assign(3, DustPlan.Default, new[] { ctSpawns[1] })[5].Name == "守 B",
             "A lone CT near B gets the B opening");
+        var delayed = DustOpenings.Assign(2, DustPlan.DelayedLong, tSpawns);
+        Expect(delayed[1].Pause > 2f && delayed[1].Second.HasValue, "Delayed Long reserves a covered wait before taking doors");
+        var split = DustOpenings.Assign(2, DustPlan.MidToB, tSpawns);
+        Expect(split[2].Target == split[5].Target && split[2].Via != split[5].Via && split[2].Second.HasValue,
+            "Mid-to-B and upper tunnels have separate approaches to the same site");
+        var callouts = new Reports();
+        Vector3 mid = new(-440, 1000, -62);
+        string? midName = Dust2.Callout(mid);
+        callouts.Observe(2, 1, mid, 20, 1, midName);
+        callouts.Observe(2, 1, mid, 20.1f, 2, midName);
+        Expect(callouts.NextCall(2, 20.15f) == null, "Sightings collect briefly before chat");
+        callouts.Observe(2, 2, mid, 20.2f, 2, midName);
+        Expect(callouts.NextCall(2, 20.4f)?.Text == "中路两个。", "Two visible enemies, one duplicated sighting");
+        Expect(callouts.NextCall(3, 20.4f) == null && callouts.NextCall(2, 21.3f) == null,
+            "Contacts stay with the observing team and expire quickly");
+        Vector3 sniper = new(-374, -105, 62);
+        callouts.Observe(3, 3, sniper, 22, 4, Dust2.Callout(sniper), true);
+        Expect(callouts.NextCall(3, 22.4f)?.Text == "暗道一个，左边有狙，过沙地小心。", "Known AWP uses a CT-side lane call");
+        callouts.Observe(2, 4, new(1490, 540, -75), 23, 1, "A 大大坑");
+        callouts.Forget(4);
+        Expect(callouts.NextCall(2, 23.4f) == null, "Dead contacts cannot be called");
+        Expect(Dust2.Callout(new(1490, 540, -75)) == "A 大大坑" &&
+            Dust2.Callout(new(-430, 450, 4)) == "匪口", "Dust II pit and top middle calls");
+        Vector3 shortLeft = new(300, 1480, 4);
+        Vector3 northbound = new(0, 140, 0);
+        Vector3 aSite = new(600, 2300, 100);
+        var stairs = Dust2.ShortCheck(shortLeft, northbound, aSite);
+        var upper = Dust2.ShortCheck(new(330, 1780, 86), northbound, aSite);
+        Expect(stairs.HasValue && upper.HasValue && upper.Value.Z > stairs.Value.Z, "Short check uses the height of each exposure");
+        Expect(Dust2.ShortCheck(new(350, 2140, -110), northbound, aSite) == null &&
+            Dust2.ShortCheck(new(340, 1780, 85), -northbound, aSite) == null,
+            "Short checks ignore the lower floor and reverse routes");
         Expect(!OpeningRoute.Reached(new(425, 2222, -98), new(425, 2222, 99)),
             "Moving under Short does not count as reaching its upper level");
         var aim = new Aim(0, 179);

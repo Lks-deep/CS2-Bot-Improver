@@ -116,10 +116,57 @@ internal static class Routes
 
 internal sealed class Reports
 {
-    private readonly Dictionary<(byte Team, nint Enemy), (Vector3 Point, float Time)> seen = new();
+    private readonly record struct Sight(Vector3 Point, float Time, float First, int Reporter, string? Place, bool Awp);
+    internal readonly record struct Call(int Slot, string Text);
+    private readonly Dictionary<(byte Team, nint Enemy), Sight> seen = new();
+    private readonly Dictionary<(byte Team, string Place), (float Time, int Count, bool Awp)> called = new();
+    private readonly Dictionary<byte, float> nextTeamCall = new();
 
-    public void Clear() => seen.Clear();
-    public void Observe(byte team, nint enemy, Vector3 point, float now) => seen[(team, enemy)] = (point, now);
+    public void Clear()
+    {
+        seen.Clear();
+        called.Clear();
+        nextTeamCall.Clear();
+    }
+
+    public void Observe(byte team, nint enemy, Vector3 point, float now, int reporter = -1, string? place = null, bool awp = false)
+    {
+        var key = (team, enemy);
+        float first = seen.TryGetValue(key, out var prior) && now - prior.Time < 0.6f && prior.Place == place
+            ? prior.First : now;
+        seen[key] = new(point, now, first, reporter, place, awp);
+    }
+
+    public Call? NextCall(byte team, float now)
+    {
+        if (nextTeamCall.GetValueOrDefault(team) > now) return null;
+        var areas = seen.Where(entry => entry.Key.Team == team && now - entry.Value.Time <= 0.85f &&
+                entry.Value.Place != null && entry.Value.Reporter >= 0)
+            .Select(entry => entry.Value).GroupBy(sight => sight.Place!)
+            .OrderByDescending(area => area.Count());
+        foreach (var area in areas)
+        {
+            if (area.Min(sight => sight.First) > now - 0.25f) continue;
+            var contact = area.MaxBy(sight => sight.Time);
+            int count = area.Count();
+            bool awp = area.Any(sight => sight.Awp);
+            if (called.TryGetValue((team, area.Key), out var last) &&
+                (now - last.Time < 1.15f || (now - last.Time < 5f && count <= last.Count && (!awp || last.Awp))))
+                continue;
+            called[(team, area.Key)] = (now, count, awp);
+            nextTeamCall[team] = now + 0.9f;
+            string detail = "";
+            if (awp)
+            {
+                var sniper = area.First(sight => sight.Awp);
+                detail = area.Key == "暗道"
+                    ? $"，{(sniper.Point.X > -410 ? "左边" : "右边")}有狙，过沙地小心"
+                    : "，有狙";
+            }
+            return new(contact.Reporter, $"{area.Key}{Dust2.CountPeople(count)}{detail}。");
+        }
+        return null;
+    }
     public void Forget(nint enemy)
     {
         seen.Remove((2, enemy));
@@ -135,13 +182,13 @@ internal sealed class Reports
         return count;
     }
 
-    public Vector3? Nearby(byte team, Vector3 pos, float now)
+    public Vector3? Nearby(byte team, Vector3 pos, float now, float range = 740f, float maxAge = 5f)
     {
         Vector3? result = null;
-        float best = 740 * 740;
+        float best = range * range;
         foreach (var report in seen)
         {
-            if (report.Key.Team != team || now - report.Value.Time > 5) continue;
+            if (report.Key.Team != team || now - report.Value.Time > maxAge) continue;
             var delta = report.Value.Point - pos;
             if (MathF.Abs(delta.Z) > 180 || delta.LengthSquared() >= best) continue;
             best = delta.LengthSquared();

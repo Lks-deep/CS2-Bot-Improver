@@ -1,0 +1,210 @@
+using System.Numerics;
+using BotControllerApi;
+using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Utils;
+
+namespace BotCrosshair;
+
+public sealed partial class BotCrosshair
+{
+    private sealed class TeamOrder(nint pawn, Vector3 target, Vector3 focus, float expires, string message, bool hold)
+    {
+        public readonly nint Pawn = pawn;
+        public readonly Vector3 Target = target;
+        public readonly Vector3 Focus = focus;
+        public readonly float Expires = expires;
+        public readonly string Message = message;
+        public readonly bool Hold = hold;
+        public bool Called;
+        public float NextRequest;
+    }
+
+    private readonly Dictionary<int, TeamOrder> teamOrders = new();
+    private readonly HashSet<byte> jumpTeams = new();
+    private int liveT, liveCt;
+    private float nextTeamUpdate, nextContactChat;
+    private bool planted, splitCalled;
+    private int timeLeft;
+    private int contactChats, trades, siteHolds, shortChecks, jumpChecks;
+
+    private void ResetTeamPlay()
+    {
+        teamOrders.Clear();
+        jumpTeams.Clear();
+        liveT = liveCt = 0;
+        timeLeft = 0;
+        planted = splitCalled = false;
+        nextTeamUpdate = nextContactChat = 0;
+    }
+
+    private void SayFor(byte team, int slot, string message)
+    {
+        var speaker = Utilities.GetPlayerFromSlot(slot);
+        if (speaker is not { IsValid: true, IsBot: true } || speaker.TeamNum != team) return;
+        string name = string.Concat(speaker.PlayerName.Where(ch => !char.IsControl(ch)).Take(16));
+        foreach (var teammate in Utilities.GetPlayers())
+            if (teammate is { IsValid: true, IsBot: false } && teammate.TeamNum == team)
+                teammate.PrintToChat($"[队伍] {name}：{message}");
+    }
+
+    private static bool EligibleBot(CCSPlayerController player) =>
+        player is { IsValid: true, IsBot: true, PawnIsAlive: true, TeamNum: 2 or 3 } &&
+        !player.HasBeenControlledByPlayerThisRound &&
+        player.PlayerPawn.Value is { IsValid: true, AbsOrigin: not null };
+
+    private void UpdateTeams(float now)
+    {
+        if (frozen || now < nextTeamUpdate) return;
+        nextTeamUpdate = now + 0.25f;
+        var active = Utilities.GetPlayers().Where(p => p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 }).ToArray();
+        liveT = active.Count(p => p.TeamNum == 2);
+        liveCt = active.Length - liveT;
+        if (Utilities.GetGameRules() is { } rules)
+        {
+            planted = rules.BombPlanted;
+            timeLeft = rules.RoundTime - (int)MathF.Max(0, now - openingStarted);
+        }
+        if (planted && Utilities.FindAllEntitiesByDesignerName<CPlantedC4>("planted_c4").FirstOrDefault() is { IsValid: true } bomb)
+            timeLeft = (int)(bomb.C4Blow - now);
+        if (!dust2 || splitCalled || planted || moveTo == null || liveCt != 2 ||
+            openingStarted == 0 || now - openingStarted < 14f) return;
+
+        var cts = active.Where(p => p.TeamNum == 3).ToArray();
+        var bot = cts.FirstOrDefault(EligibleBot);
+        if (bot == null) return;
+        var teammate = cts.First(p => p.Slot != bot.Slot);
+        if (teammate.PlayerPawn.Value?.AbsOrigin is not { } other || bot.PlayerPawn.Value is not { } pawn ||
+            teamOrders.ContainsKey(bot.Slot) || !CanReceiveOrder(bot.Slot)) return;
+        var otherPosition = Position(other);
+        bool otherAtA = Dust2.NearSite(otherPosition, true);
+        if (!otherAtA && !Dust2.NearSite(otherPosition, false)) return;
+        Vector3 target = otherAtA ? new(-1936, 2208, 3) : new(425, 2222, 99);
+        Vector3 focus = otherAtA ? new(-2003, 1788, 96) : new(350, 2010, 163);
+        string site = otherAtA ? "B" : "A";
+        string otherSite = otherAtA ? "A" : "B";
+        teamOrders[bot.Slot] = new(pawn.Handle, target, focus, now + 12f, $"我去守 {site}，你帮我看 {otherSite}。", true);
+        splitCalled = true;
+    }
+
+    private bool CanReceiveOrder(int slot) => controller != null &&
+        !controller.IsReplaying(slot) && !controller.IsLocked(slot, LockKind.All) && !controller.IsLocked(slot, LockKind.Aim);
+
+    private void ConsiderTrade(CCSPlayerController victim, CCSPlayerController? attacker)
+    {
+        if (!dust2 || frozen || moveTo == null || attacker is not { IsValid: true } ||
+            attacker.TeamNum == victim.TeamNum || victim.PlayerPawn.Value?.AbsOrigin is not { } origin) return;
+        byte team = victim.TeamNum;
+        float now = Server.CurrentTime;
+        var point = Position(origin);
+        // An allied death can trigger a trade only when there is fresh contact information at that location.
+        if (reports.Nearby(team, point, now, 540f, 1.2f) is not { } enemy) return;
+        var support = Utilities.GetPlayers().Where(p => p.Slot != victim.Slot && p.TeamNum == team && EligibleBot(p) &&
+                !teamOrders.ContainsKey(p.Slot) && CanReceiveOrder(p.Slot))
+            .Select(p => (Player: p, Pawn: p.PlayerPawn.Value!))
+            .Where(entry => Vector3.DistanceSquared(Position(entry.Pawn.AbsOrigin!), point) < 520f * 520f)
+            .OrderBy(entry => Vector3.DistanceSquared(Position(entry.Pawn.AbsOrigin!), point)).FirstOrDefault();
+        if (support.Player == null) return;
+        teamOrders[support.Player.Slot] = new(support.Pawn.Handle, point, enemy, now + 2.3f, "我来补枪。", false);
+    }
+
+    private Vector3? UpdateTeamOrder(int slot, State state, CCSPlayerPawn pawn, CCSBot bot, Vector3 pos,
+        Vector3 eye, bool localDanger, float now)
+    {
+        if (!teamOrders.TryGetValue(slot, out var order)) return null;
+        if (order.Pawn != state.Pawn || now >= order.Expires || (order.Hold && planted) || moveTo == null ||
+            (!order.Hold && BlockedBySmoke(eye, order.Focus)))
+        {
+            teamOrders.Remove(slot);
+            return null;
+        }
+        if (localDanger) return null;
+        if (!order.Hold && OpeningRoute.Reached(pos, order.Target) && order.Called) return order.Focus;
+        if (now < order.NextRequest) return order.Focus;
+        order.NextRequest = now + 0.15f;
+        if (!OrderMove(bot, order.Target)) return null;
+        EndOpening(slot, state);
+        if (!order.Called)
+        {
+            order.Called = true;
+            SayFor(pawn.TeamNum, slot, order.Message);
+            if (order.Hold) siteHolds++;
+            else trades++;
+        }
+        return order.Focus;
+    }
+
+    private void AnnounceContacts(float now)
+    {
+        if (!dust2 || frozen || now < nextContactChat) return;
+        nextContactChat = now + 0.2f;
+        foreach (byte team in new byte[] { 2, 3 })
+        {
+            if (reports.NextCall(team, now) is not { } call) continue;
+            SayFor(team, call.Slot, call.Text);
+            contactChats++;
+        }
+    }
+
+    private void RecordContact(int slot, byte team, CCSPlayerPawn enemy, Vector3 position, float now)
+    {
+        bool awp = enemy.WeaponServices?.ActiveWeapon.Value is { IsValid: true } active &&
+            new CCSWeaponBase(active.Handle).AttributeManager.Item.ItemDefinitionIndex == 9;
+        reports.Observe(team, enemy.Handle, position, now, slot, dust2 ? Dust2.Callout(position) : null, awp);
+    }
+
+    private void ScanSpottedContacts(int slot, CCSPlayerPawn pawn, nint primary, Vector3 eye, float now,
+        Func<Vector3, float> trace)
+    {
+        if (slot is < 0 or >= 64) return;
+        Aim view = ReadView(pawn);
+        float fov = pawn.IsScoped ? 12f : 38f;
+        foreach (var player in Utilities.GetPlayers())
+        {
+            if (player is not { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 } || player.TeamNum == pawn.TeamNum ||
+                player.PlayerPawn.Value is not { IsValid: true, AbsOrigin: { } origin } enemy || enemy.Handle == primary)
+                continue;
+            var mask = enemy.EntitySpottedState.SpottedByMask;
+            if (mask.Length <= slot / 32 || (mask[slot / 32] & (1U << (slot % 32))) == 0) continue;
+            Vector3 pos = Position(origin);
+            Vector3 head = pos + new Vector3(0, 0, enemy.ViewOffset.Z);
+            if (view.OffsetTo(Aim.Toward(head - eye)).Length() > fov || BlockedBySmoke(eye, head) || trace(head) < 0.999f)
+                continue;
+            RecordContact(slot, pawn.TeamNum, enemy, pos, now);
+        }
+    }
+
+    private void TryJumpCheck(int slot, State state, CCSPlayerPawn pawn, Vector3 position, Vector3 motion,
+        bool grounded, float now, bool danger)
+    {
+        if (!dust2 || openingStarted == 0 || now - openingStarted > 9f) return;
+        bool ct = pawn.TeamNum == 3;
+        if (state.JumpReportAt > 0 && !grounded) state.JumpAirborne = true;
+        if (state.JumpReportAt > 0 && now >= state.JumpReportAt)
+        {
+            state.JumpReportAt = 0;
+            if (state.JumpAirborne && !state.JumpSawEnemy && !danger)
+                SayFor(pawn.TeamNum, slot, ct ? "刚跳看暗道，暂时没看到人。" : "刚跳看中路，暂时没看到人。");
+            return;
+        }
+        if (danger || !grounded || pawn.IsScoped || state.Action != 0 || state.OpeningWaiting ||
+            jumpTeams.Contains(pawn.TeamNum)) return;
+        bool lane = ct
+            ? position.X is > -545 and < -185 && position.Y is > 2075 and < 2270 &&
+                position.Z is > -144 and < -65 && MathF.Abs(motion.X) > 100
+            : position.X is > -525 and < -295 && position.Y is > -430 and < 180 &&
+                position.Z > 5 && motion.Y > 80;
+        if (!lane) return;
+        // A jump from an unrelated path doesn't count as information gathering.
+        Vector3 viewPoint = ct ? new(-435, 510, 60) : new(-465, 1180, -23);
+        Aim angle = Aim.Toward(viewPoint - position);
+        if (MathF.Abs(ReadView(pawn).OffsetTo(angle).Y) > 38f) return;
+        state.ActionButton = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Jump, 75);
+        if (state.ActionButton <= 0) return;
+        jumpTeams.Add(pawn.TeamNum);
+        state.JumpReportAt = now + 0.72f;
+        state.JumpSawEnemy = false;
+        state.JumpAirborne = false;
+        jumpChecks++;
+    }
+}

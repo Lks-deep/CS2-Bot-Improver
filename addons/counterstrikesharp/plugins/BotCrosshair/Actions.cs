@@ -14,6 +14,23 @@ public sealed partial class BotCrosshair
     private float freezeStart;
     private const int Peek = 1, Spin = 2;
     private int feints, widePeeks, spinJumps, warmups;
+    private enum WarmupHabit { Glance, Turn, Crouch, Inspect }
+    private readonly Dictionary<int, WarmupHabit> warmupActors = new();
+    private bool pickedWarmupActors;
+
+    private void PickWarmupActors()
+    {
+        pickedWarmupActors = true;
+        var bots = Utilities.GetPlayers().Where(p => p is { IsValid: true, IsBot: true, PawnIsAlive: true, TeamNum: 2 or 3 })
+            .OrderBy(_ => Random.Shared.Next()).Take(Random.Shared.Next(1, 3)).ToArray();
+        foreach (var bot in bots)
+        {
+            int habit = Random.Shared.Next(studio.Inspect ? 4 : 3);
+            if (habit == (int)WarmupHabit.Crouch && warmupActors.ContainsValue(WarmupHabit.Crouch))
+                habit = (int)WarmupHabit.Glance;
+            warmupActors[bot.Slot] = (WarmupHabit)habit;
+        }
+    }
 
     private void ReadSettings()
     {
@@ -30,60 +47,64 @@ public sealed partial class BotCrosshair
 
     private void Warmup(int slot, State state, CCSPlayerPawn pawn, CCSBot bot, CCSWeaponBase weapon)
     {
-        if (controller == null || bot.IsAttacking || bot.IsEnemyVisible || pawn.IsDefusing) return;
+        if (controller == null || !warmupActors.TryGetValue(slot, out var habit) ||
+            bot.IsAttacking || bot.IsEnemyVisible || pawn.IsDefusing) return;
         float now = Server.CurrentTime;
-        if (now - freezeStart > 8f)
+        if (state.WarmupStep == 0)
+        {
+            state.ActionStart = now + 0.25f + Random.Shared.NextSingle() * 1.5f;
+            state.ActionYaw = (Random.Shared.Next(2) == 0 ? -1 : 1) *
+                (habit == WarmupHabit.Turn ? Random.Shared.Next(2, 5) * 90f : 16f + Random.Shared.NextSingle() * 21f);
+            state.ActionEnd = state.ActionStart + (habit == WarmupHabit.Turn ? 1.6f : 1.15f);
+            state.WarmupStep = 1;
+        }
+        if (now < state.ActionStart) return;
+        if (now >= state.ActionEnd)
         {
             StopView(slot, state, bot);
             StopActions(slot, state);
+            if (habit == WarmupHabit.Inspect && state.WarmupStep is 2 or 3)
+                Draw(slot, state, pawn, weapon, now);
+            state.WarmupStep = 4;
             return;
         }
-        if (state.WarmupStep == 0)
+        if (state.WarmupStep == 1)
         {
             state.ActionView = ReadView(pawn);
-            state.NextAction = now + Random.Shared.NextSingle() * 0.6f;
-            state.WarmupStep = 1;
+            state.WarmupStep = 2;
             warmups++;
+            if (habit == WarmupHabit.Crouch)
+                state.ActionButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 270);
+            if (habit == WarmupHabit.Inspect)
+                EquipKnife(slot, state, pawn, now);
         }
-        float elapsed = now - freezeStart;
-        Aim initial = state.ActionView;
-        float yaw = initial.Yaw + 26f * MathF.Sin(elapsed * 4f + slot * 0.63f);
-        float pitch = initial.Pitch + 5f * MathF.Sin(elapsed * 3f + slot);
-        state.View = new(Math.Clamp(pitch, -89f, 89f), Aim.Wrap(yaw));
-        ApplyView(slot, state);
-        if (now < state.NextAction) return;
-        state.NextAction = now + 0.35f + Random.Shared.NextSingle() * 0.55f;
-        switch (state.WarmupStep++ % 4)
+        float progress = Math.Clamp((now - state.ActionStart) / (state.ActionEnd - state.ActionStart), 0f, 1f);
+        if (habit is WarmupHabit.Glance or WarmupHabit.Turn)
         {
-            case 1:
-                EquipKnife(slot, state, pawn, now);
-                break;
-            case 2:
-                if (studio.Inspect && weapon.VData?.GearSlot == gear_slot_t.GEAR_SLOT_KNIFE)
-                    state.InspectButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Inspect, 80);
-                state.ActionButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 240);
-                break;
-            case 3:
-                Draw(slot, state, pawn, weapon, now);
-                break;
-            case 0:
-                EquipKnife(slot, state, pawn, now);
-                break;
+            float phase = habit == WarmupHabit.Turn ? progress * progress * (3f - 2f * progress) : MathF.Sin(progress * MathF.PI);
+            Aim initial = state.ActionView;
+            state.View = new(initial.Pitch + 3f * MathF.Sin(progress * MathF.PI),
+                Aim.Wrap(initial.Yaw + phase * state.ActionYaw));
+            ApplyView(slot, state);
         }
-        if (studio.RunWithKnife && now - freezeStart > 2.5f && state.WarmupStep % 4 == 0)
-            state.NextAction += 0.4f;
+        if (habit == WarmupHabit.Inspect && state.WarmupStep == 2 && progress >= 0.4f &&
+            weapon.VData?.GearSlot == gear_slot_t.GEAR_SLOT_KNIFE)
+        {
+            state.WarmupStep = 3;
+            state.InspectButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Inspect, 80);
+        }
     }
 
     private void StartPeek(int slot, State state, Vector3 eye, Vector3 edge, Vector3 movement,
-        float now, Func<Vector3, float> trace)
+        float now, Func<Vector3, float> trace, bool deliberate = false)
     {
         if (state.Action != 0 || state.MoveToken > 0 || now < state.NextAction ||
-            Random.Shared.NextSingle() > 0.33f) return;
+            (!deliberate && Random.Shared.NextSingle() > 0.33f)) return;
         var side = Vector3.Normalize(new Vector3(-movement.Y, movement.X, 0));
         float sign = Vector3.Dot(edge - eye, side) > 0 ? -1f : 1f;
         float clear = trace(eye + side * sign * 96f);
         if (clear < 0.95f) return;
-        bool wide = Random.Shared.Next(3) == 0;
+        bool wide = !deliberate && Random.Shared.Next(3) == 0;
         state.MoveToken = controller!.StartUsercmdMovement(slot, 0.18f, sign * (wide ? 0.56f : 0.32f));
         if (state.MoveToken <= 0) return;
         state.Action = Peek;
