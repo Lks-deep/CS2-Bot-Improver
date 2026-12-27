@@ -19,6 +19,7 @@ public sealed partial class BotCrosshair
         public bool Rotation, Retake, CheckedEntry, Assist, KnownFocus = true;
         public bool Called;
         public float NextRequest;
+        public Queue<Vector3> Via = new();
     }
 
     private readonly Dictionary<int, TeamOrder> teamOrders = new();
@@ -36,6 +37,11 @@ public sealed partial class BotCrosshair
         teamOrders.Clear();
         nextAssist.Clear();
         footsteps.Clear();
+        heard.Clear();
+        nextShotSound.Clear();
+        gaitSamples.Clear();
+        lastStep.Clear();
+        nextGaitSample = 0;
         utility.Clear();
         nextRotation = 0;
         nextDefenseCheck = 0;
@@ -159,13 +165,14 @@ public sealed partial class BotCrosshair
             retakeArrivals++;
             return null;
         }
-        if (localDanger && (!order.Assist || bot.IsAttacking || bot.IsEnemyVisible)) return null;
+        if (localDanger && ((!order.Assist && !order.Rotation) || bot.IsAttacking || bot.IsEnemyVisible)) return null;
         Vector3? focus = !order.KnownFocus || (order.Rotation && Vector3.DistanceSquared(pos, order.Target) > 600f * 600f)
             ? null : order.Focus;
-        if (!order.Hold && OpeningRoute.Reached(pos, order.Target) && order.Called) return focus;
+        if (OpeningRoute.Reached(pos, order.Target) && order.Called && (!order.Hold || order.Rotation)) return focus;
         if (now < order.NextRequest) return focus;
-        order.NextRequest = now + 0.15f;
-        if (!OrderMove(bot, order.Target)) return null;
+        while (order.Via.TryPeek(out var leg) && OpeningRoute.Reached(pos, leg)) order.Via.Dequeue();
+        order.NextRequest = now + (order.Rotation ? 0.45f : 0.15f);
+        if (!OrderMove(bot, order.Via.TryPeek(out var next) ? next : order.Target)) return null;
         EndOpening(slot, state);
         if (!order.Called)
         {

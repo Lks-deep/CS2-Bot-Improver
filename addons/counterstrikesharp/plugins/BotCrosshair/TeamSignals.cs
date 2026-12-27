@@ -1,4 +1,5 @@
 using System.Numerics;
+using BotControllerApi;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
@@ -10,6 +11,12 @@ public sealed partial class BotCrosshair
     private readonly Dictionary<int, (byte Team, Vector3 Position, float Time)> footsteps = new();
     private readonly Dictionary<(byte Team, string Site), (float Last, float Said, int Count, bool Attack)> utility = new();
     private readonly Dictionary<byte, float> nextFootstepCall = new();
+    private readonly Dictionary<int, (uint Pawn, Vector3 Direction, float Until, bool Shot)> heard = new();
+    private readonly Dictionary<int, float> nextShotSound = new();
+    private readonly Dictionary<int, (uint Pawn, Vector3 Pos)> gaitSamples = new();
+    private readonly Dictionary<uint, float> lastStep = new();
+    private float nextGaitSample;
+    private int heardSteps, heardShots, lossRotations;
     private float nextDefenseCheck;
     private readonly Dictionary<string, float> defenseCalls = new();
     private float nextRotation;
@@ -29,31 +36,8 @@ public sealed partial class BotCrosshair
             if (!enabled || !mapReady || frozen ||
                 ev.Userid is not { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 } player ||
                 player.PlayerPawn.Value is not { AbsOrigin: { } origin } pawn) return HookResult.Continue;
-            Vector3 speed = Position(pawn.AbsVelocity);
             Vector3 point = Position(origin);
-            float now = Server.CurrentTime;
-            if (!player.IsBot && studio.Value("FriendlySteps") == 1 && speed.X * speed.X + speed.Y * speed.Y >= 150f * 150f)
-                footsteps[player.Slot] = (player.TeamNum, point, now);
-            if (!dust2) return HookResult.Continue;
-            byte hearingTeam = player.TeamNum == 2 ? (byte)3 : (byte)2;
-            foreach (var listener in BotStudio.GameRoster.Players())
-            {
-                if (listener.TeamNum != hearingTeam || !EligibleBot(listener)) continue;
-                var ear = listener.PlayerPawn.Value!;
-                Vector3 here = Position(ear.AbsOrigin!);
-                if (MathF.Abs(here.Z - point.Z) > 90 || Vector3.DistanceSquared(here, point) > 570f * 570f) continue;
-                var from = new CounterStrikeSharp.API.Modules.Utils.Vector(here.X, here.Y, here.Z + ear.ViewOffset.Z);
-                var to = new CounterStrikeSharp.API.Modules.Utils.Vector(point.X, point.Y, point.Z + 32);
-                if (Trace.TraceEndShape(from, to, ear, World).Fraction < 0.97f) continue;
-                reports.Warn(hearingTeam, point, now, false);
-                if (now >= nextFootstepCall.GetValueOrDefault(hearingTeam) && Dust2.Callout(point) is { } lane &&
-                    reports.CountNear(hearingTeam, point, now, 430, 1.5f) == 0)
-                {
-                    SayFor(hearingTeam, listener.Slot, $"{lane}方向有脚步。");
-                    nextFootstepCall[hearingTeam] = now + 6f;
-                }
-                break;
-            }
+            RecordStep(player, pawn, point, Server.CurrentTime);
             return HookResult.Continue;
         });
         RegisterEventHandler<EventHegrenadeDetonate>((ev, _) =>
@@ -61,6 +45,96 @@ public sealed partial class BotCrosshair
             NoticeUtility(ev.Userid, new Vector3(ev.X, ev.Y, ev.Z), "雷");
             return HookResult.Continue;
         });
+    }
+
+    private void RecordStep(CCSPlayerController player, CCSPlayerPawn pawn, Vector3 point, float now)
+    {
+        uint handle = pawn.EntityHandle.Raw;
+        if (lastStep.TryGetValue(handle, out float last) && now - last < 0.22f) return;
+        lastStep[handle] = now;
+        if (!player.IsBot && studio.Value("FriendlySteps") == 1)
+            footsteps[player.Slot] = (player.TeamNum, point, now);
+        HearSound(player, point, now, false, false);
+    }
+
+    // Some server modes omit player_footstep. Require actual ground travel between
+    // samples and exclude walking, crouching, ladders, teleports and airborne motion.
+    private void SampleRunningSteps(float now)
+    {
+        if (now < nextGaitSample) return;
+        nextGaitSample = now + 0.27f;
+        foreach (var player in BotStudio.GameRoster.Players())
+        {
+            if (player.TeamNum is not (2 or 3) || player.PlayerPawn.Value is not { IsValid: true, Health: > 0, AbsOrigin: { } at } pawn)
+                continue;
+            var pos = Position(at);
+            gaitSamples.TryGetValue(player.Slot, out var prior);
+            gaitSamples[player.Slot] = (pawn.EntityHandle.Raw, pos);
+            if (prior.Pawn != pawn.EntityHandle.Raw || pawn.GroundEntity?.IsValid != true ||
+                pawn.MoveType == MoveType_t.MOVETYPE_LADDER || (player.Buttons & (PlayerButtons.Speed | PlayerButtons.Duck)) != 0 ||
+                pawn.MovementServices is not { } service || new CCSPlayer_MovementServices(service.Handle).DuckAmount > 0.1f) continue;
+            float dx = pos.X - prior.Pos.X, dy = pos.Y - prior.Pos.Y;
+            float travel = dx * dx + dy * dy;
+            var v = pawn.AbsVelocity;
+            if (travel is > 37f * 37f and < 88f * 88f && Math.Abs(pos.Z - prior.Pos.Z) < 25 && v.X * v.X + v.Y * v.Y > 150f * 150f)
+                RecordStep(player, pawn, pos, now);
+        }
+    }
+
+    private void HearSound(CCSPlayerController source, Vector3 point, float now, bool shot, bool silenced)
+    {
+        foreach (var listener in BotStudio.GameRoster.Players())
+        {
+            if (listener.TeamNum == source.TeamNum || !EligibleBot(listener)) continue;
+            var ear = listener.PlayerPawn.Value!;
+            Vector3 pos = Position(ear.AbsOrigin!);
+            float distance = Vector3.Distance(pos, point);
+            if (distance < 1f || distance > Dust2.SoundRange(shot, silenced, false)) continue;
+            var from = new CounterStrikeSharp.API.Modules.Utils.Vector(pos.X, pos.Y, pos.Z + ear.ViewOffset.Z);
+            var to = new CounterStrikeSharp.API.Modules.Utils.Vector(point.X, point.Y, point.Z + 40);
+            bool blocked = Trace.TraceEndShape(from, to, ear, World).Fraction < 0.96f;
+            if (distance > Dust2.SoundRange(shot, silenced, blocked) || (!shot && MathF.Abs(pos.Z - point.Z) > 130)) continue;
+            if (heard.TryGetValue(listener.Slot, out var prior) && prior.Pawn == ear.EntityHandle.Raw &&
+                prior.Until > now && prior.Shot && !shot) continue;
+            heard[listener.Slot] = (ear.EntityHandle.Raw, Dust2.SoundDirection(pos, point), now + (shot ? 1.45f : 1.15f), shot);
+            if (shot) heardShots++; else heardSteps++;
+            byte team = listener.TeamNum;
+            if (dust2 && now >= nextFootstepCall.GetValueOrDefault(team) && Dust2.Callout(point) is { } lane &&
+                reports.CountNear(team, point, now, 430, 1.5f) == 0)
+            {
+                SayFor(team, listener.Slot, $"{lane}方向有{(shot ? "枪声" : "脚步")}。");
+                nextFootstepCall[team] = now + 5f;
+            }
+        }
+    }
+
+    private void RespondToSiteLoss(CCSPlayerController victim, CCSPlayerController? attacker)
+    {
+        if (!enabled || !mapReady || !dust2 || frozen || moveTo == null || planted || victim.TeamNum != 3 ||
+            attacker is not { IsValid: true, TeamNum: 2 } || victim.PlayerPawn.Value?.AbsOrigin is not { } at) return;
+        var active = BotStudio.GameRoster.Players().Where(p => p.PawnIsAlive && p.Slot != victim.Slot).ToArray();
+        bool? site = Dust2.LastEnemySiteLoss(Position(at), active.Count(p => p.TeamNum == 2));
+        if (!site.HasValue) return;
+        Vector3 target = site.Value ? new(1070,2179,8) : new(-1712,2303,3);
+        Vector3 focus = site.Value ? new(1341,1956,64) : new(-2003,1788,95);
+        foreach (var helper in active.Where(p => p.TeamNum == 3 && EligibleBot(p)))
+        {
+            var pawn = helper.PlayerPawn.Value!;
+            if (controller == null || controller.IsReplaying(helper.Slot) || controller.IsLocked(helper.Slot, LockKind.All) ||
+                (controller.IsLocked(helper.Slot, LockKind.Aim) && states.GetValueOrDefault(helper.Slot)?.ViewToken is null or <= 0) ||
+                pawn.IsDefusing || pawn.Bot is not { IsEnemyVisible: false, IsAttacking: false } ||
+                Dust2.AtRetakeEntry(Position(pawn.AbsOrigin!), target)) continue;
+            var order = new TeamOrder(pawn.Handle, target, focus, Server.CurrentTime + 28f,
+                site.Value ? "A 点队友掉了，我去补 A。" : "B 点队友掉了，我去补 B。", true) { Rotation = true };
+            var from = Position(pawn.AbsOrigin!);
+            if (!site.Value && Dust2.Callout(from) == "A 大" && from.Y < 1970)
+                order.Via.Enqueue(new(1267, 2042, 5));
+            if (!site.Value && from.X > 0)
+                order.Via.Enqueue(DustOpenings.CtRamp);
+            teamOrders[helper.Slot] = order;
+            if (states.TryGetValue(helper.Slot, out var s)) EndOpening(helper.Slot, s);
+            lossRotations++;
+        }
     }
 
     private bool FollowTeammateSteps(int slot, State state, byte team, Vector3 pos, float now, bool canRun, bool rotation = false)

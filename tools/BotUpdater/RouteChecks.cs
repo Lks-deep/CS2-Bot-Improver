@@ -158,16 +158,38 @@ internal static class RouteChecks
         var drops = new RoundKnifeDrops();
         int spawned = 0;
         bool Spawn() { spawned++; return true; }
-        for (uint donor = 1; donor <= 2; donor++)
+        for (uint donor = 1; donor <= 4; donor++)
             for (int attempt = 0; attempt < 5; attempt++)
                 for (uint friend = 1; friend <= 5; friend++)
                     drops.Place(donor, friend, Spawn);
-        Expect(spawned == 8 && drops.Count == 8 && !drops.Has(1, 1) && drops.Has(2, 1),
-            "Two donors give each of four teammates one physical copy across five timer retries");
+        Expect(spawned == 16 && drops.Count == 16 && !drops.Has(1, 1) && drops.Has(2, 1),
+            "All four bots deliver once to each other teammate across five timer retries");
+        Expect(Enumerable.Range(1, 4).All(i => drops.Has((uint)i, 5)), "The fifth player receives every donor's knife");
+        var rear = Dust2.SoundDirection(Vector3.Zero, new(-300, 12, 7));
+        Expect(rear.X < -0.99f && Math.Abs(rear.Y) < 0.001f && rear.Z == 0, "Audible footsteps behind a listener resolve to a broad rear bearing");
+        Expect(Dust2.SoundRange(false, false, true) < Dust2.SoundRange(false, false, false)
+            && Dust2.SoundRange(true, true, false) < Dust2.SoundRange(true, false, false), "Walls attenuate steps and a suppressor shortens gunshot range");
+        Expect(Dust2.LastEnemySiteLoss(new(-1712,2303,3), 1) == false &&
+            Dust2.LastEnemySiteLoss(new(750,2400,100), 1) == true && Dust2.LastEnemySiteLoss(new(-1712,2303,3), 2) == null &&
+            Dust2.LastEnemySiteLoss(new(-440,1000,-62), 1) == null, "Last-enemy rotation requires a death at a recognized bombsite");
         drops.Clear();
         Expect(!drops.Place(1, 2, () => false) && drops.Count == 0 && drops.Place(1, 2, Spawn),
             "Failed creation can retry, and delivery resets the next round");
         var oldSettings = new StudioSettings();
+        string settingsPath = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(settingsPath, "{}");
+            var migrated = StudioSettings.Load(settingsPath);
+            Expect(!migrated.LocalPlayerSkins && migrated.LocalPlayer.Knife == 0, "Older profiles keep host skins off");
+            migrated.LocalPlayerSkins = true;
+            migrated.LocalPlayer.Knife = 515;
+            StudioSettings.SaveFile(settingsPath, StudioSettings.Serialize(migrated));
+            var saved = StudioSettings.Load(settingsPath);
+            Expect(saved.LocalPlayerSkins && saved.LocalPlayer.Knife == 515 && saved.LocalPlayer.KnifePaint == 0 &&
+                saved.Defaults.Knife == 0, "Host knife and random finish persist independently of bot settings");
+        }
+        finally { File.Delete(settingsPath); }
         Expect(oldSettings.Value("ReactionTime") == 250 && oldSettings.Value("BurstRest") == 230, "Old settings acquire gentler defaults");
         oldSettings.Tuning["ReactionTime"] = 7000;
         Expect(oldSettings.Value("ReactionTime") == 650 && TuningCatalog.Display(TuningCatalog.Parameters.First(p =>

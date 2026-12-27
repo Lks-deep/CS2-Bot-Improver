@@ -4,6 +4,20 @@ namespace BotCrosshair;
 
 internal static class Dust2
 {
+    public static float SoundRange(bool shot, bool silenced, bool blocked) =>
+        shot ? (silenced ? 1000f : 2300f) * (blocked ? 0.57f : 1f) : blocked ? 320f : 740f;
+
+    public static Vector3 SoundDirection(Vector3 ear, Vector3 source)
+    {
+        float yaw = MathF.Atan2(source.Y - ear.Y, source.X - ear.X);
+        float step = MathF.PI / 12;
+        yaw = MathF.Round(yaw / step) * step;
+        return new(MathF.Cos(yaw), MathF.Sin(yaw), 0);
+    }
+
+    public static bool? LastEnemySiteLoss(Vector3 at, int enemies) => enemies != 1 ? null :
+        Callout(at) switch { "A 包点" => true, "B 包点" => false, _ => null };
+
     public static bool AtRetakeEntry(Vector3 at, Vector3 target) =>
         MathF.Abs(at.Z - target.Z) < 70f && Vector3.DistanceSquared(at, target) < 300f * 300f;
 

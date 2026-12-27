@@ -12,9 +12,17 @@ $main = Replace-Entry $main 'sealed class BotRandomizerPlugin' 'sealed partial c
 $main = Replace-Entry $main 'LoadAttributeWriter();' "LoadAttributeWriter();`n        RegisterStudio();"
 $round = 'private HookResult OnRoundPrestart(EventRoundPrestart @event, GameEventInfo info)'
 $main = Replace-Entry ($main.Replace("`r`n", "`n")) "$round`n    {" "$round`n    {`n        ClearDrops();`n        ReloadStudio();"
-$main = Replace-Entry $main '_roller.RollLoadout(team, music)' 'StudioLoadout(player.PlayerName, team, music)'
-$main = Replace-Entry $main '_roller.RollLoadout((byte)@event.Team, music)' 'StudioLoadout(player.PlayerName, (byte)@event.Team, music)'
-$main = Replace-Entry $main 'ModuleVersion => "1.3.5"' 'ModuleVersion => "1.3.5-studio.5"'
+$main = Replace-Entry $main '_roller.RollLoadout(team, music)' 'StudioLoadout(player, team, music)'
+$main = Replace-Entry $main '_roller.RollLoadout((byte)@event.Team, music)' 'StudioLoadout(player, (byte)@event.Team, music)'
+# Route the spawn, wearable, buy and delayed restore guards through one eligibility check.
+# Leave intro preview matching and the upstream bot administration command scoped to bots.
+$main = Replace-Entry $main 'player is not { IsValid: true, IsBot: true, IsHLTV: false }' '!CanStyle(player)'
+$main = Replace-Entry $main 'player is not { IsValid: true, IsBot: true }' '!CanStyle(player)'
+$main = Replace-Entry $main 'resolved is not { IsValid: true, IsBot: true, IsHLTV: false }' '!CanStyle(resolved)'
+$main = Replace-Entry $main 'private static CCSPlayerController? GetPlayerFromItemServices' 'private CCSPlayerController? GetPlayerFromItemServices'
+$main = Replace-Entry $main 'player is { IsValid: true, IsBot: true, IsHLTV: false } ? player : null' 'CanStyle(player) ? player : null'
+$main = Replace-Entry $main '_applicator.ApplyKnife(player, pawn, state.Loadout.Knife);' '_applicator.ApplyKnife(player, pawn, state.Loadout.Knife, player.IsBot ? null : IsHostKnife);'
+$main = Replace-Entry $main 'ModuleVersion => "1.3.5"' 'ModuleVersion => "1.3.5-studio.6"'
 $main = Replace-Entry $main '_pendingRerolls.Remove(playerSlot);' "_pendingRerolls.Remove(playerSlot);`n        lastDrop.Remove(playerSlot);"
 $global = 'global using System; global using System.Linq; global using System.Collections.Generic; global using System.IO; [assembly: System.Reflection.AssemblyVersion("2.0.0.0")]'
 $roster = Get-Content 'addons/counterstrikesharp/plugins/BotCrosshair/GameRoster.cs' -Raw
@@ -27,6 +35,8 @@ $trees += @(Get-ChildItem "$randomizer/Cosmetics" -Filter '*.cs' | ForEach-Objec
     $text = [IO.File]::ReadAllText($_.FullName)
     if ($_.Name -eq 'CosmeticApplicator.cs') {
         $text = Replace-Entry $text 'sealed class CosmeticApplicator' 'sealed partial class CosmeticApplicator'
+        $text = Replace-Entry $text '        KnifeSelection selection)' '        KnifeSelection selection, Func<CBasePlayerWeapon, bool>? hostKnife = null)'
+        $text = Replace-Entry $text 'if (weapon.DesignerName is not ("weapon_knife" or "weapon_knife_t"))' 'if (hostKnife != null ? !hostKnife(weapon) : weapon.DesignerName is not ("weapon_knife" or "weapon_knife_t"))'
     }
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($text, $null, $_.Name)
 })

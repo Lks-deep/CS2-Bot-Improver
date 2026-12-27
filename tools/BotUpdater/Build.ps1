@@ -4,7 +4,7 @@ param(
     [switch]$StageOnly,
     [switch]$ReuseStudio,
     [string]$StudioExe = 'CS2BotStudio.exe',
-    [string]$Notes = "修复脚边发刀时的属性读取异常；沙二 A 大首进、补枪、后排道具；受伤支援、A 点架枪与准备期环视。"
+    [string]$Notes = "听脚步与枪声转向、沙二残局回防跑刀、横拉二次探身与旋转跳、全队发刀、本机玩家自定义外观。"
 )
 
 $ErrorActionPreference = 'Stop'

@@ -39,6 +39,8 @@ namespace BotUpdater
         private readonly CheckBox gift = new CheckBox { Text = "允许队友发刀" }, warmup = new CheckBox { Text = "开局切刀、切枪与蹲起" },
             inspect = new CheckBox { Text = "刀具检视" }, peeks = new CheckBox { Text = "小身位试探 / 大拉 / 蹲拉" },
             spin = new CheckBox { Text = "安全路段旋转跳" }, run = new CheckBox { Text = "跑刀赶路" };
+        private const string PlayerLabel = "玩家（本机房主）";
+        private readonly CheckBox playerSkins = new CheckBox { Text = "启用本机玩家外观（未指定物品随机）" };
         private readonly ListBox weaponList = new ListBox();
         private Loadout editing;
         private bool loading;
@@ -109,7 +111,7 @@ namespace BotUpdater
             ClientSize = new Size(720, 608); MinimumSize = new Size(736, 648);
             BackColor = StudioTheme.Canvas; ForeColor = StudioTheme.Text;
             var tabs = new TabControl { Dock = DockStyle.Fill };
-            var loadout = new TabPage("机器人物品 / 职业档案") { BackColor = StudioTheme.Card, ForeColor = StudioTheme.Text };
+            var loadout = new TabPage("玩家 / 机器人物品 / 职业档案") { BackColor = StudioTheme.Card, ForeColor = StudioTheme.Text };
             var habits = new TabPage("动作 / 请求发刀") { BackColor = StudioTheme.Card, ForeColor = StudioTheme.Text };
             tabs.TabPages.Add(loadout); tabs.TabPages.Add(habits);
             var bottom = new Panel { Height = 54, Dock = DockStyle.Bottom };
@@ -137,7 +139,9 @@ namespace BotUpdater
             Put(loadout,weaponList,116,276,566,122);
             ButtonAt(loadout,"移除武器设置",20,276,90,62,RemoveWeapon);
             LabelAt(loadout,"准星分享码",20,419,96); Put(loadout,crosshair,116,416,566,30);
-            Put(loadout,new Label { Text="贴纸最多 5 个 ID，用逗号分隔，0 表示无贴纸。未指定项目使用随机。\n职业档案输入游戏内人机名称，例如 donk。", AutoSize=false },20,465,670,56);
+            Put(loadout,playerSkins,116,449,550,28);
+            playerSkins.Checked = value.LocalPlayerSkins;
+            Put(loadout,new Label { Text="玩家外观仅在 Studio 启动的本机人机房应用。贴纸最多 5 个，用逗号分隔。", AutoSize=false },20,482,670,36);
             Put(habits,warmup,26,27,350,30); Put(habits,inspect,26,65,350,30);
             Put(habits,run,26,103,350,30); Put(habits,peeks,26,141,350,30);
             Put(habits,spin,26,179,350,30); Put(habits,gift,26,239,350,30);
@@ -198,6 +202,7 @@ namespace BotUpdater
         {
             loading=true;
             profiles.Items.Clear(); profiles.Items.Add("全局（所有未指定人机）");
+            profiles.Items.Add(PlayerLabel);
             foreach(string profile in value.Profiles.Keys.OrderBy(x=>x)) profiles.Items.Add(profile);
             profiles.SelectedIndex=selected==null?0:profiles.Items.IndexOf(selected);
             loading=false;
@@ -206,7 +211,9 @@ namespace BotUpdater
         private void SwitchProfile() { Commit(); ReadProfile(); }
         private void ReadProfile()
         {
-            editing=profiles.SelectedIndex<=0?value.Defaults:value.Profiles[profiles.SelectedItem.ToString()];
+            editing=profiles.SelectedIndex<=0?value.Defaults:profiles.SelectedIndex==1?value.LocalPlayer:value.Profiles[profiles.SelectedItem.ToString()];
+            crosshair.Enabled = profiles.SelectedIndex != 1;
+            playerSkins.Visible = profiles.SelectedIndex == 1;
             Choose(knife,editing.Knife); FillPaint(knifePaint,knives,Id(knife)); Choose(knifePaint,editing.KnifePaint);
             Choose(glove,editing.Glove); FillPaint(glovePaint,gloves,Id(glove)); Choose(glovePaint,editing.GlovePaint);
             Choose(musicKit,editing.Music); Choose(agentT,editing.AgentT); Choose(agentCT,editing.AgentCT);
@@ -215,14 +222,14 @@ namespace BotUpdater
         private void CreateProfile()
         {
             string n=name.Text.Trim();
-            if(n.Length==0||n.Length>64||value.Profiles.ContainsKey(n)) {MessageBox.Show(this,"输入一个新的游戏内机器人名字。");return;}
+            if(n.Length==0||n.Length>64||value.Profiles.ContainsKey(n)||n==PlayerLabel) {MessageBox.Show(this,"输入一个新的游戏内机器人名字。");return;}
             Commit();
             value.Profiles.Add(n,new Loadout());
             RefreshProfiles(n); name.Clear();
         }
         private void DeleteProfile()
         {
-            if(profiles.SelectedIndex<=0) return;
+            if(profiles.SelectedIndex<=1) return;
             value.Profiles.Remove(profiles.SelectedItem.ToString()); editing=null; RefreshProfiles(null);
         }
         private void SelectWeaponPaint()
@@ -282,6 +289,7 @@ namespace BotUpdater
                 Commit();
                 if(!StudioSettings.ValidCrosshair(value.Defaults.Crosshair)||value.Profiles.Values.Any(p=>!StudioSettings.ValidCrosshair(p.Crosshair)))
                     throw new InvalidDataException("准星分享码格式不正确。");
+                value.LocalPlayerSkins=playerSkins.Checked;
                 value.KnifeDrop=gift.Checked; value.Warmup=warmup.Checked; value.Inspect=inspect.Checked;
                 value.Peeks=peeks.Checked; value.SpinJump=spin.Checked; value.RunWithKnife=run.Checked; value.DropKey=key.SelectedItem.ToString();
                 StudioSettings.SaveFile(Path.Combine(game,StudioSettings.PathInGame),StudioSettings.Serialize(value));

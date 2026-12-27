@@ -21,7 +21,7 @@ public sealed partial class BotRandomizerPlugin
 
     private int giftRound;
     private readonly RoundKnifeDrops gifts = new();
-    private readonly Dictionary<byte, uint[]> giftDonors = new();
+
     private bool giftWindow;
     private string giftStatus = "等待回合开始";
 
@@ -92,11 +92,24 @@ public sealed partial class BotRandomizerPlugin
         }
     }
 
-    private BotCosmeticLoadout StudioLoadout(string playerName, byte team, int? music)
+    private static readonly string[] launchArgs = Environment.GetCommandLineArgs();
+    private static readonly bool localPractice = launchArgs.Contains("-insecure", StringComparer.OrdinalIgnoreCase)
+        && !launchArgs.Contains("-dedicated", StringComparer.OrdinalIgnoreCase);
+
+    private bool CanStyle([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] CCSPlayerController? player) =>
+        player is { IsValid: true, IsHLTV: false } && (player.IsBot ||
+            (studio.LocalPlayerSkins && localPractice && player.Slot == 0 && !player.ControllingBot));
+
+    private bool IsHostKnife(CBasePlayerWeapon weapon) =>
+        (weapon.DesignerName is "weapon_knife" or "weapon_knife_t" ||
+            RandomizerAssets.KnifeDefIndexByName.ContainsKey(weapon.DesignerName)) &&
+        !copies.Any(copy => copy.Raw == weapon.EntityHandle.Raw);
+
+    private BotCosmeticLoadout StudioLoadout(CCSPlayerController player, byte team, int? music)
     {
         var rolled = _roller!.RollLoadout(team, music);
         var catalog = _catalog!;
-        var profile = studio.Resolve(playerName);
+        var profile = player.IsBot ? studio.Resolve(player.PlayerName) : studio.LocalPlayer;
         var knife = rolled.Knife;
         if (profile.Knife > 0 && catalog.TryGetKnifePaints((ushort)profile.Knife, out var paints))
         {
@@ -158,7 +171,7 @@ public sealed partial class BotRandomizerPlugin
         copies.Clear();
         giftRound++;
         gifts.Clear();
-        giftDonors.Clear();
+
         giftWindow = false;
         giftStatus = "等待本回合发刀";
     }
@@ -187,7 +200,7 @@ public sealed partial class BotRandomizerPlugin
     {
         seed = 0;
         var knife = PlayerKnife(player.PlayerPawn.Value!);
-        var configured = player.IsBot ? GetOrCreateState(player)?.Loadout.Knife : null;
+        var configured = GetOrCreateState(player)?.Loadout.Knife;
         if (knife != null)
         {
             var definition = knife.AttributeManager.Item.ItemDefinitionIndex;
@@ -281,15 +294,14 @@ public sealed partial class BotRandomizerPlugin
                 humans += team.Count(p => !p.IsBot);
                 var candidates = team.Where(p => p.IsBot).ToArray();
                 bots += candidates.Length;
-                if (!giftDonors.TryGetValue(group.Key, out var selected) || selected.Length == 0)
-                {
-                    selected = candidates.OrderBy(_ => Random.Shared.Next()).Take(Random.Shared.Next(1, 3))
-                        .Select(p => p.EntityHandle.Raw).ToArray();
-                    giftDonors[group.Key] = selected;
-                }
-                foreach (var donor in candidates.Where(p => selected.Contains(p.EntityHandle.Raw)))
+                foreach (var donor in candidates)
                 {
                     donors++;
+                    if (team.All(p => p.Slot == donor.Slot || gifts.Has(donor.EntityHandle.Raw, p.EntityHandle.Raw)))
+                    {
+                        ready++;
+                        continue;
+                    }
                     if (DonorAppearance(donor, out int seed) is { } knife)
                     {
                         ready++;

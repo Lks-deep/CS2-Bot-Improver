@@ -258,7 +258,7 @@ Run `sv_standable_normal 0.7` in the game console.
 ### What are the supported-use and responsibility boundaries?
 
 > [!WARNING]
-> This project is intended for offline bot matches, self-hosted private games with friends, and private dedicated servers used for bot play. `BotRandomizer` applies cosmetics **only to bots**; it does not grant, falsify, or alter the Steam inventory, skins, or profile of a human player. **This boundary is designed to follow [Valve's CS2 community-server and GSLT rules](https://help.steampowered.com/en/faqs/view/07AF-502E-A104-BD4B).**
+> The upstream BotRandomizer applies cosmetics to bots. This fork's optional Studio 2.7 host profile also sets in-game appearances for the local host of a Studio practice match. It defaults to off. See the [Studio installation and testing guide](tools/BotUpdater/README.md) and [Valve's community-server guidelines](https://help.steampowered.com/en/faqs/view/07AF-502E-A104-BD4B).
 >
 > The project is not intended or supported for Valve official matchmaking, [FACEIT](https://support.faceit.com/hc/en-us/articles/360015788779-What-is-deemed-to-be-a-cheat), or other third-party public community servers.
 >

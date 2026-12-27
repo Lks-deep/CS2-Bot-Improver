@@ -38,6 +38,8 @@ namespace BotStudio
         public const string ConfigName = "botstudio";
         public static readonly string[] Keys = { "F6", "F7", "F8", "F9", "F10", "F11", "F12", "MOUSE4", "MOUSE5", "INS", "HOME", "END", "PGUP", "PGDN" };
         public Loadout Defaults { get; set; }
+        public Loadout LocalPlayer { get; set; }
+        public bool LocalPlayerSkins { get; set; }
         public Dictionary<string, Loadout> Profiles { get; set; }
         public Dictionary<string, int> Tuning { get; set; }
         public bool KnifeDrop { get; set; }
@@ -51,6 +53,7 @@ namespace BotStudio
         public StudioSettings()
         {
             Defaults = new Loadout();
+            LocalPlayer = new Loadout();
             Profiles = new Dictionary<string, Loadout>(StringComparer.OrdinalIgnoreCase);
             Tuning = new Dictionary<string, int>();
             DropKey = "F7";
@@ -98,6 +101,8 @@ namespace BotStudio
             if (value.Tuning == null) value.Tuning = new Dictionary<string, int>();
             foreach (var profile in value.Profiles.Values) Validate(profile);
             Validate(value.Defaults);
+            if (value.LocalPlayer == null) value.LocalPlayer = new Loadout();
+            Validate(value.LocalPlayer);
             return value;
         }
 

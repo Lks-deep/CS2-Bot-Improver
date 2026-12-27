@@ -13,7 +13,7 @@ public sealed partial class BotCrosshair
     private StudioSettings studio = new();
     private float freezeStart;
     private const int Peek = 1, Spin = 2, Shoulder = 3;
-    private int feints, widePeeks, spinJumps, warmups, shoulderHolds;
+    private int feints, widePeeks, spinJumps, spinAirborne, warmups, shoulderHolds, repeeks;
     private enum WarmupHabit { Glance, Turn, Crouch, Inspect }
     private readonly Dictionary<int, WarmupHabit> warmupActors = new();
     private bool pickedWarmupActors;
@@ -132,7 +132,9 @@ public sealed partial class BotCrosshair
         if (state.MoveToken <= 0) return;
         state.Action = Peek;
         state.ActionStart = now;
-        state.ActionEnd = now + (wide ? 0.38f : 0.28f);
+        state.Repeek = !wide && !deliberate && Random.Shared.Next(3) == 0;
+        state.RepeekStarted = false;
+        state.ActionEnd = now + (state.Repeek ? 0.62f : wide ? 0.38f : 0.28f);
         state.PeekSide = sign;
         state.ActionView = Aim.Toward(edge - eye);
         state.NextAction = now + 6f + Random.Shared.NextSingle() * 2f;
@@ -157,8 +159,13 @@ public sealed partial class BotCrosshair
                 return false;
             }
             float elapsed = now - state.ActionStart;
-            if (state.ActionEnd - state.ActionStart < 0.3f && elapsed > 0.12f)
-                controller!.UpdateUsercmdMovement(slot, state.MoveToken, 0.14f, -state.PeekSide * 0.43f);
+            if (state.Repeek && elapsed > 0.38f)
+            {
+                if (!state.RepeekStarted) { repeeks++; state.RepeekStarted = true; }
+                controller!.UpdateUsercmdMovement(slot, state.MoveToken, 0, state.PeekSide * 0.40f);
+            }
+            else if ((state.Repeek || state.ActionEnd - state.ActionStart < 0.3f) && elapsed > 0.12f)
+                controller!.UpdateUsercmdMovement(slot, state.MoveToken, 0, -state.PeekSide * 0.43f);
             if (elapsed > 0.12f && state.ActionButton == 0)
                 state.ActionButton = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 100);
             state.View = SmoothAim(state, state.ActionView, Server.TickInterval, true);
@@ -180,6 +187,11 @@ public sealed partial class BotCrosshair
         }
         if (state.Action == Spin)
         {
+            if (!state.SpinAirborne && pawn.AbsVelocity.Z > 60 && pawn.GroundEntity?.IsValid != true)
+            {
+                state.SpinAirborne = true;
+                spinAirborne++;
+            }
             if (!studio.SpinJump || danger || route.Draw || now >= state.ActionEnd)
             {
                 StopView(slot, state, bot);
@@ -195,14 +207,15 @@ public sealed partial class BotCrosshair
             ApplyView(slot, state);
             return true;
         }
-        if (!studio.SpinJump || danger || route.Draw || route.Hurry || route.Focus.HasValue || !canTravel ||
-            state.KnifeToken <= 0 || now < state.NextAction || bot.EyeAnglesUnderPathFinderControl) return false;
-        state.NextAction = now + 12f + Random.Shared.NextSingle() * 10f;
-        if (Random.Shared.Next(100) >= studio.Value("SpinChance") || movement.Length() < 130) return false;
+        if (!studio.SpinJump || danger || route.Draw || route.Hurry || !canTravel ||
+            state.KnifeToken <= 0 || now < state.NextAction || pawn.MoveType == MoveType_t.MOVETYPE_LADDER) return false;
+        if (movement.Length() < 130) return false;
         Aim heading = Aim.Toward(movement);
         if (MathF.Abs(Aim.Wrap(heading.Yaw - ReadView(pawn).Yaw)) > 20f) return false;
         var along = Vector3.Normalize(movement);
-        if (trace(eye + along * 220f) < 0.999f) return false;
+        if (trace(eye + along * 220f) < 0.999f || trace(eye + along * 96f + Vector3.UnitZ * 50f) < 0.999f) return false;
+        state.NextAction = now + 1.8f + Random.Shared.NextSingle();
+        if (Random.Shared.Next(100) >= studio.Value("SpinChance")) return false;
         state.MoveToken = controller!.StartUsercmdMovement(slot, 1f, 0f);
         if (state.MoveToken <= 0) return false;
         state.ActionButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Jump, 80);
@@ -214,9 +227,11 @@ public sealed partial class BotCrosshair
         state.ActionStart = now;
         state.ActionEnd = now + 0.66f;
         state.ActionYaw = heading.Yaw;
+        state.SpinAirborne = false;
         state.ActionPitch = ReadView(pawn).Pitch;
         state.PeekSide = Random.Shared.Next(2) == 0 ? -1 : 1;
         state.Action = Spin;
+        state.NextAction = now + 12f + Random.Shared.NextSingle() * 8f;
         spinJumps++;
         return true;
     }
