@@ -32,7 +32,12 @@ public sealed partial class BotCrosshair
     {
         if (controller == null || bot.IsAttacking || bot.IsEnemyVisible || pawn.IsDefusing) return;
         float now = Server.CurrentTime;
-        if (now - freezeStart > 8f) return;
+        if (now - freezeStart > 8f)
+        {
+            StopView(slot, state, bot);
+            StopActions(slot, state);
+            return;
+        }
         if (state.WarmupStep == 0)
         {
             state.ActionView = ReadView(pawn);
@@ -55,8 +60,8 @@ public sealed partial class BotCrosshair
                 break;
             case 2:
                 if (studio.Inspect && weapon.VData?.GearSlot == gear_slot_t.GEAR_SLOT_KNIFE)
-                    controller.InjectUsercmd(slot, (ulong)PlayerButtons.Inspect, 80);
-                controller.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 240);
+                    state.InspectButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Inspect, 80);
+                state.ActionButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 240);
                 break;
             case 3:
                 Draw(slot, state, pawn, weapon, now);
@@ -98,7 +103,7 @@ public sealed partial class BotCrosshair
         {
             state.InspectAt = 0;
             if (!danger && state.KnifeToken > 0 && controller!.BotActiveWeaponDef(slot) == 9001)
-                controller.InjectUsercmd(slot, (ulong)PlayerButtons.Inspect, 80);
+                state.InspectButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Inspect, 80);
         }
         if (state.Action == Peek)
         {
@@ -164,7 +169,8 @@ public sealed partial class BotCrosshair
         if (controller == null) return;
         if (state.MoveToken > 0) controller.CancelUsercmdMovement(slot, state.MoveToken);
         if (state.ActionButton > 0) controller.CancelUsercmdInjection(slot, state.ActionButton);
-        state.MoveToken = state.ActionButton = 0;
+        if (state.InspectButton > 0) controller.CancelUsercmdInjection(slot, state.InspectButton);
+        state.MoveToken = state.ActionButton = state.InspectButton = 0;
         state.Action = 0;
     }
 }

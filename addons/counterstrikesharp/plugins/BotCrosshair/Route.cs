@@ -3,7 +3,7 @@ using System.Numerics;
 namespace BotCrosshair;
 
 // A point of possible contact is a map feature or a report, not a live enemy
-// position. The original bot remains responsible for choosing its destination.
+// position. Contact checks apply to both native travel and Dust II openings.
 internal readonly record struct Route(bool Draw, bool Hurry, Vector3? Focus)
 {
     public static Route Travel => new(false, false, null);
@@ -16,7 +16,7 @@ internal static class Routes
     private static readonly Vector3 LongCorner = new(1280, 1150, 4);
     private static readonly Vector3 LongCross = new(1200, 2130, 0);
     private static readonly Vector3 MidDoors = new(-450, 1660, -124);
-    private static readonly Vector3 TunnelExit = new(-1680, 1510, 45);
+    private static readonly Vector3 TunnelExit = new(-2003, 1788, 33);
     private static readonly Vector3 BDoors = new(-1340, 2220, 6);
     private static readonly Vector3 ShortStairs = new(360, 1540, 4);
     private static readonly Vector3 ShortExit = new(350, 2110, 98);

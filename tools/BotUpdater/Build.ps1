@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)] [string]$Game,
     [string]$Controller = 'build/controller/unpacked',
     [switch]$StageOnly,
-    [string]$Notes = "CS2 Bot Studio 2.0 全局饰品、职业档案、准星分享码、队友发刀与开局动作。`n`n用 CS2BotStudio.exe 设置和启动。"
+    [switch]$ReuseStudio,
+    [string]$Notes = "Dust II 按出生位置分路，队伍聊天公布首段分工。解冻后优先跑步，接敌时减少视角切换。"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -71,7 +72,11 @@ if ($previous) {
     $prior = (Get-Content (Join-Path $previous.FullName 'release.json') -Raw | ConvertFrom-Json -AsHashtable).Original
     foreach ($file in $prior.Keys) { $original[$file] = $prior[$file] }
 }
-& "$PSScriptRoot/BuildStudio.ps1" -App $app
+if ($ReuseStudio) {
+    if (!(Test-Path "$app/CS2BotStudio.exe" -PathType Leaf)) { throw '未找到可复用的 Studio。' }
+} else {
+    & "$PSScriptRoot/BuildStudio.ps1" -App $app
+}
 node "$PSScriptRoot/catalog-labels.cjs" $Game "$app/catalog-labels.json"
 if ($LASTEXITCODE) { throw '饰品名称目录生成失败。' }
 Copy-Item 'addons/BotController/LICENSE.AGPL3' "$release/BotController-LICENSE.txt"

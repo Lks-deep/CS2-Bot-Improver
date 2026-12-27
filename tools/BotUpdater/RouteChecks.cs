@@ -12,6 +12,46 @@ internal static class RouteChecks
 
     public static void Main()
     {
+        var tSpawns = new OpeningSpawn[]
+        {
+            new(5, new(-570, -800, 110)),
+            new(1, new(220, -670, 105)),
+            new(2, new(90, -710, 100)),
+            new(4, new(-400, -720, 100)),
+            new(3, new(-220, -700, 105))
+        };
+        var defaultPlan = DustOpenings.Assign(2, false, tSpawns);
+        Expect(defaultPlan.Count == 5 && defaultPlan[1].Name == "抢 A 大" && defaultPlan[5].Name == "摸 B 洞",
+            "Dust II T: Long and B slots are chosen from actual positions");
+        Expect(defaultPlan[2].Name == "控中路" && defaultPlan[3].Name == "A 小", "Dust II T default covers Short and Mid");
+        var longPlan = DustOpenings.Assign(2, true, tSpawns);
+        Expect(longPlan[2].Name == "跟 A 大" && longPlan[3].Name == "控中路" && longPlan[5] == defaultPlan[5],
+            "Dust II T Long pressure still covers Mid and B, with the third spawn going Mid");
+        var ctSpawns = new OpeningSpawn[]
+        {
+            new(1, new(130, 2260, -98)), new(5, new(-480, 2200, -115)),
+            new(3, new(-140, 2220, -117)), new(2, new(35, 2285, -105)),
+            new(4, new(-250, 2200, -110))
+        };
+        var defense = DustOpenings.Assign(3, true, ctSpawns);
+        Expect(defense[1].Name == "抢 A 大" && defense[3].Name == "看中门" && defense[5].Name == "守 B",
+            "Dust II CT: fastest Long, third Mid, B-side defender");
+        Expect(DustOpenings.Assign(3, false, ctSpawns)[3].Name == "守 A 小", "Alternative CT third spawn takes Short");
+        Expect(DustOpenings.Assign(3, false, new[] { ctSpawns[1] })[5].Name == "守 B",
+            "A lone CT near B gets the B opening");
+        Expect(!OpeningRoute.Reached(new(425, 2222, -98), new(425, 2222, 99)),
+            "Moving under Short does not count as reaching its upper level");
+        var aim = new Aim(0, 179);
+        Vector2 turn = Vector2.Zero;
+        var acrossWrap = new Aim(0, -179);
+        aim = aim.Advance(acrossWrap, 1f / 64f, false, ref turn);
+        Expect(turn.Y > 0 && Math.Abs(aim.OffsetTo(acrossWrap).Y) is > 0 and < 2,
+            "Aim starts with a partial turn across the yaw boundary");
+        var beforeFlick = new Aim(0, 0);
+        turn = Vector2.Zero;
+        var afterOneTick = beforeFlick.Advance(new Aim(0, 110), 1f / 64f, false, ref turn);
+        Expect(afterOneTick.Yaw is > 0 and < 2, "A new enemy across the screen does not produce a one-tick snap");
+
         Vector3 east = new(220, 0, 0);
         Vector3 north = new(0, 220, 0);
         Vector3 longGoal = new(1300, 1150, 4);
