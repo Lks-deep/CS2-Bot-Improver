@@ -8,7 +8,7 @@ internal enum DustPlan { Default, Long, DelayedLong, MidToB, Conservative, BRush
 
 internal readonly record struct OpeningRoute(string Name, Vector3 Target, Vector3? Via = null,
     Vector3? Second = null, float Pause = 0, string? Call = null, float Timeout = DustOpenings.Duration,
-    Vector3? HoldFocus = null)
+    Vector3? HoldFocus = null, Vector3? Entry = null)
 {
     public static bool Reached(Vector3 position, Vector3 point) =>
         MathF.Abs(position.Z - point.Z) < 74f &&
@@ -26,30 +26,37 @@ internal static class DustOpenings
     private static readonly Vector3 LongDoors = new(651, 753, 4);
     private static readonly Vector3 LongCross = new(1070, 2179, 8);
     private static readonly Vector3 TunnelMouth = new(-1711, 1152, 35);
+    internal static readonly Vector3 UpperTunnelEntry = new(-1518, 419, 11);
+    internal static readonly Vector3 OutsideMid = new(173, -186, 12);
+    internal static readonly Vector3 CtRamp = new(-904, 2184, -75);
     private static readonly Vector3 BDoors = new(-1390, 2290, 6);
 
     private static readonly OpeningRoute TLong = new("抢 A 大", new(905, 1033, 4), LongDoors,
         Call: "我去抢 A 大，手里有闪的话给我两颗。");
     private static readonly OpeningRoute TLongSupport = new("跟 A 大", new(811, 977, 3), LongDoors);
-    private static readonly OpeningRoute TShort = new("A 小", new(317, 1787, 88), new(239, 1473, 3));
-    private static readonly OpeningRoute TShortSupport = new("跟 A 小", new(239, 1473, 3));
-    private static readonly OpeningRoute TMid = new("控中路", new(-468, 1296, -118));
-    private static readonly OpeningRoute TB = new("摸 B 洞", new(-1964, 1651, 36), TunnelMouth);
+    private static readonly OpeningRoute TShort = new("A 小", new(317, 1787, 88), new(239, 1473, 3), Entry: OutsideMid);
+    private static readonly OpeningRoute TShortSupport = new("跟 A 小", new(239, 1473, 3), Entry: OutsideMid);
+    private static readonly OpeningRoute TMid = new("控中路", new(-468, 1296, -118), Entry: OutsideMid);
+    private static readonly OpeningRoute TB = new("摸 B 洞", new(-1964, 1651, 36), TunnelMouth, Entry: UpperTunnelEntry);
     private static readonly OpeningRoute DelayedLong = TLong with
     {
         Name = "第二时间打 A 大", Via = new(588, 643, 4), Second = LongDoors, Pause = 2.6f,
         Call = "我在 A 大门外先等一下，第二时间再拉。"
     };
     private static readonly OpeningRoute MidB = new("中路夹 B", new(-1936, 2208, 3),
-        new(-481, 1758, -120), BDoors, Call: "我从中门转 B，B 洞可以跟进。", Timeout: 22f);
+        new(-481, 1758, -120), BDoors, Call: "我从中门转 B，B 洞可以跟进。", Timeout: 22f, Entry: OutsideMid);
     private static readonly OpeningRoute UpperB = new("B 洞夹 B", new(-1936, 2208, 3),
-        new(-1964, 1651, 36), Pause: 1.6f, Timeout: 22f);
+        new(-1964, 1651, 36), Pause: 1.6f, Timeout: 22f, Entry: UpperTunnelEntry);
     public static readonly OpeningRoute LongFlash = new("A 大闪光支援", new(568, 389, 4), Pause: 2.7f,
         Call: "我跟到 A 大门外支援，你们注意闪。");
     public static readonly OpeningRoute CtLongFlash = new("A 大反清闪", new(1267, 2042, 5), Pause: 2.7f,
         Call: "我跟过来给你们丢反清闪。");
     public static readonly OpeningRoute SuicideAwp = new("暗道架狙", new(-474, -82, 110), Pause: 2.4f,
         Call: "我带狙去暗道架沙地过点。");
+
+    public static bool AwpSpawn(Vector3 position) =>
+        position.X is > -550 and < -205 && position.Y is > -720 and < -430 &&
+        Vector2.DistanceSquared(new(position.X, position.Y), new(-474, -82)) < 490f * 490f;
 
     public static bool IsLongFlash(OpeningRoute route) => route == LongFlash || route == CtLongFlash;
 
@@ -58,8 +65,8 @@ internal static class DustOpenings
     private static readonly OpeningRoute CtLongSupport = new("补 A 大", new(1341, 1956, 0), LongCross, HoldFocus: new(1256, 1595, 66));
     private static readonly OpeningRoute CtShort = new("守 A 小", new(425, 2222, 99), HoldFocus: new(350, 2000, 161));
     private static readonly OpeningRoute CtMid = new("看中门", new(-533, 2106, -119), HoldFocus: new(-481, 1758, -58));
-    private static readonly OpeningRoute CtB = new("守 B", new(-1936, 2208, 3), BDoors, HoldFocus: new(-2003, 1788, 95));
-    private static readonly OpeningRoute CtBDoors = new("守 B 门补防", new(-1628, 2466, 6), HoldFocus: new(-1390, 2290, 68));
+    private static readonly OpeningRoute CtB = new("守 B", new(-1936, 2208, 3), BDoors, HoldFocus: new(-2003, 1788, 95), Entry: CtRamp);
+    private static readonly OpeningRoute CtBDoors = new("守 B 门补防", new(-1628, 2466, 6), HoldFocus: new(-1390, 2290, 68), Entry: CtRamp);
     private static readonly OpeningRoute CtShortPush = new("A 小前压", new(317, 1787, 88), CtShort.Target,
         Call: "我走 A 小前压一波。");
     private static readonly OpeningRoute CtMidPush = new("中路前压", new(-481, 1758, -120), CtMid.Target,
@@ -67,11 +74,11 @@ internal static class DustOpenings
     private static readonly OpeningRoute TLongHold = new("A 大门外架枪", new(588, 643, 4),
         HoldFocus: new(651, 753, 66), Call: "我先架 A 大门口，等他们露头。");
     private static readonly OpeningRoute TShortHold = new("A 小慢排", new(239, 1473, 3),
-        HoldFocus: new(362, 1580, 69));
+        HoldFocus: new(362, 1580, 69), Entry: OutsideMid);
     private static readonly OpeningRoute TMidHold = new("中路架枪", new(-468, 1296, -118),
-        HoldFocus: new(-481, 1758, -58));
+        HoldFocus: new(-481, 1758, -58), Entry: OutsideMid);
     private static readonly OpeningRoute TBHold = new("停在 B 洞口", new(-1802, 1195, 36),
-        HoldFocus: new(-1964, 1651, 98));
+        HoldFocus: new(-1964, 1651, 98), Entry: UpperTunnelEntry);
     private static readonly OpeningRoute CtLongHold = new("架 A 大过点", LongCross,
         HoldFocus: new(1341, 1956, 64));
     private static readonly Vector3[] RushPositions = [new(-2010, 1964, 5), new(-1776, 1991, 1),
@@ -86,18 +93,20 @@ internal static class DustOpenings
         int pace = Math.Clamp(aggression, 0, 100);
         var choices = new List<(DustPlan Plan, int Weight)>
         {
-            (DustPlan.Default, 32),
+            (DustPlan.Default, 48),
             (DustPlan.Conservative, 14 + (100 - pace) / 2),
             (DustPlan.Long, 10 + pace / 2)
         };
         if (bots >= 4)
         {
             choices.Add((DustPlan.DelayedLong, 18 + (100 - pace) / 4));
-            choices.Add((DustPlan.MidToB, team == 2 && lowEconomy ? 14 : 30));
+            choices.Add((DustPlan.MidToB, team == 2 ? (lowEconomy ? 5 : 12) : 20));
         }
         if (team == 2 && bots >= 3 && lowEconomy && rushWeight > 0)
             choices.Add((DustPlan.BRush, rushWeight + pace / 3));
-        choices.RemoveAll(option => option.Plan == previous);
+        bool previousB = previous is DustPlan.BRush or DustPlan.MidToB;
+        choices.RemoveAll(option => option.Plan == previous ||
+            (team == 2 && previousB && option.Plan is DustPlan.BRush or DustPlan.MidToB));
         int total = choices.Sum(option => option.Plan == recent ? Math.Max(1, option.Weight / 3) : option.Weight);
         int draw = random.Next(total);
         foreach (var option in choices)

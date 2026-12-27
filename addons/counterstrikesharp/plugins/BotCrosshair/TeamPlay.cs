@@ -16,6 +16,7 @@ public sealed partial class BotCrosshair
         public readonly float Expires = expires;
         public readonly string Message = message;
         public readonly bool Hold = hold;
+        public bool Rotation, Retake, CheckedEntry;
         public bool Called;
         public float NextRequest;
     }
@@ -33,7 +34,7 @@ public sealed partial class BotCrosshair
         teamOrders.Clear();
         footsteps.Clear();
         utility.Clear();
-        reinforcedSite = false;
+        nextRotation = 0;
         nextDefenseCheck = 0;
         defenseCalls.Clear();
         nextFootstepCall.Clear();
@@ -49,7 +50,7 @@ public sealed partial class BotCrosshair
         var speaker = Utilities.GetPlayerFromSlot(slot);
         if (speaker is not { IsValid: true, IsBot: true } || speaker.TeamNum != team) return;
         string name = string.Concat(speaker.PlayerName.Where(ch => !char.IsControl(ch)).Take(16));
-        foreach (var teammate in Utilities.GetPlayers())
+        foreach (var teammate in BotStudio.GameRoster.Players())
             if (teammate is { IsValid: true, IsBot: false } && teammate.TeamNum == team)
                 teammate.PrintToChat($"[队伍] {name}：{message}");
     }
@@ -63,7 +64,7 @@ public sealed partial class BotCrosshair
     {
         if (frozen || now < nextTeamUpdate) return;
         nextTeamUpdate = now + 0.25f;
-        var active = Utilities.GetPlayers().Where(p => p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 }).ToArray();
+        var active = BotStudio.GameRoster.Players().Where(p => p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 }).ToArray();
         liveT = active.Count(p => p.TeamNum == 2);
         liveCt = active.Length - liveT;
         if (Utilities.GetGameRules() is { } rules)
@@ -71,8 +72,29 @@ public sealed partial class BotCrosshair
             planted = rules.BombPlanted;
             timeLeft = rules.RoundTime - (int)MathF.Max(0, now - openingStarted);
         }
+        Vector3? plantPosition = null;
         if (planted && Utilities.FindAllEntitiesByDesignerName<CPlantedC4>("planted_c4").FirstOrDefault() is { IsValid: true } bomb)
+        {
             timeLeft = (int)(bomb.C4Blow - now);
+            if (bomb.BombTicking && bomb.AbsOrigin is { } at) plantPosition = Position(at);
+        }
+        if (dust2 && !planted)
+        {
+            ulong humanObservers = 0;
+            foreach (var p in active)
+                if (!p.IsBot && p.TeamNum == 3 && p.Slot is >= 0 and < 64) humanObservers |= 1UL << p.Slot;
+            if (humanObservers != 0)
+                foreach (var t in active)
+                {
+                    if (t.TeamNum != 2 || t.PlayerPawn.Value is not { IsValid: true } enemy) continue;
+                    var spotted = enemy.EntitySpottedState;
+                    var mask = spotted.SpottedByMask;
+                    if (!spotted.Spotted || mask.Length < 2 || ((mask[0] | ((ulong)mask[1] << 32)) & humanObservers) == 0 ||
+                        enemy.AbsOrigin is not { } where) continue;
+                    reports.ObserveCtRadar(enemy.Handle, Position(where), now);
+                }
+        }
+        if (!planted || plantPosition.HasValue) AssignRotations(active, now, plantPosition);
         if (!dust2 || splitCalled || planted || moveTo == null || liveCt != 2 ||
             openingStarted == 0 || now - openingStarted < 14f) return;
 
@@ -105,7 +127,7 @@ public sealed partial class BotCrosshair
         var point = Position(origin);
         // An allied death can trigger a trade only when there is fresh contact information at that location.
         if (reports.Nearby(team, point, now, 540f, 1.2f) is not { } enemy) return;
-        var support = Utilities.GetPlayers().Where(p => p.Slot != victim.Slot && p.TeamNum == team && EligibleBot(p) &&
+        var support = BotStudio.GameRoster.Players().Where(p => p.Slot != victim.Slot && p.TeamNum == team && EligibleBot(p) &&
                 !teamOrders.ContainsKey(p.Slot) && CanReceiveOrder(p.Slot))
             .Select(p => (Player: p, Pawn: p.PlayerPawn.Value!))
             .Where(entry => Vector3.DistanceSquared(Position(entry.Pawn.AbsOrigin!), point) < 520f * 520f)
@@ -119,15 +141,22 @@ public sealed partial class BotCrosshair
         Vector3 eye, bool localDanger, float now)
     {
         if (!teamOrders.TryGetValue(slot, out var order)) return null;
-        if (order.Pawn != state.Pawn || now >= order.Expires || (order.Hold && planted) || moveTo == null ||
+        if (order.Pawn != state.Pawn || now >= order.Expires || (order.Hold && planted && !order.Retake) || (order.Retake && !planted) || moveTo == null ||
             (!order.Hold && BlockedBySmoke(eye, order.Focus)))
         {
             teamOrders.Remove(slot);
             return null;
         }
+        if (order.Retake && Dust2.AtRetakeEntry(pos, order.Target))
+        {
+            teamOrders.Remove(slot);
+            retakeArrivals++;
+            return null;
+        }
         if (localDanger) return null;
+        Vector3? focus = order.Rotation && Vector3.DistanceSquared(pos, order.Target) > 600f * 600f ? null : order.Focus;
         if (!order.Hold && OpeningRoute.Reached(pos, order.Target) && order.Called) return order.Focus;
-        if (now < order.NextRequest) return order.Focus;
+        if (now < order.NextRequest) return focus;
         order.NextRequest = now + 0.15f;
         if (!OrderMove(bot, order.Target)) return null;
         EndOpening(slot, state);
@@ -138,7 +167,7 @@ public sealed partial class BotCrosshair
             if (order.Hold) siteHolds++;
             else trades++;
         }
-        return order.Focus;
+        return focus;
     }
 
     private void AnnounceContacts(float now)
@@ -167,7 +196,7 @@ public sealed partial class BotCrosshair
         if (slot is < 0 or >= 64) return;
         Aim view = ReadView(pawn);
         float fov = pawn.IsScoped ? 12f : 38f;
-        foreach (var player in Utilities.GetPlayers())
+        foreach (var player in BotStudio.GameRoster.Players())
         {
             if (player is not { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 } || player.TeamNum == pawn.TeamNum ||
                 player.PlayerPawn.Value is not { IsValid: true, AbsOrigin: { } origin } enemy || enemy.Handle == primary)
@@ -202,7 +231,8 @@ public sealed partial class BotCrosshair
                 position.Z is > -144 and < -65 && MathF.Abs(motion.X) > 100
             : position.X is > -525 and < -295 && position.Y is > -430 and < 180 &&
                 position.Z > 5 && motion.Y > 80;
-        if (!lane) return;
+        if (!lane || (!ct && (!openings.TryGetValue(slot, out var opener) ||
+            opener.Finished || opener.Route != DustOpenings.SuicideAwp))) return;
         // A jump from an unrelated path doesn't count as information gathering.
         Vector3 viewPoint = ct ? new(-435, 510, 60) : new(-465, 1180, -23);
         Aim angle = Aim.Toward(viewPoint - position);

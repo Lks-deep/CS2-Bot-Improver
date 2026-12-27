@@ -79,6 +79,41 @@ internal static class RouteChecks
         warnings.Warn(2, deathLocation, 11, true);
         Expect(warnings.Caution(2, deathLocation, 14).HasValue && warnings.Caution(2, deathLocation, 16) == null &&
             warnings.LongCount(2, 12) == 0, "Friendly death memory cannot identify an enemy");
+        Expect(defaultPlan[5].Entry == DustOpenings.UpperTunnelEntry && rush.Values.All(r => r.Entry == DustOpenings.UpperTunnelEntry),
+            "Default B and eco B have an upper-tunnel entry before the site");
+        Expect(defaultPlan[2].Entry == DustOpenings.OutsideMid && defaultPlan[3].Entry == DustOpenings.OutsideMid &&
+            !DustOpenings.AwpSpawn(tSpawns[0].Position), "Middle and Short approach from outside; rear spawn cannot take the suicide AWP route");
+        Expect(defense[5].Entry == DustOpenings.CtRamp, "B defender enters from CT ramp");
+        Expect(Enumerable.Range(0, 500).All(_ => DustOpenings.Pick(2, 5, true, 90, 100, DustPlan.BRush, null, random)
+            is not (DustPlan.BRush or DustPlan.MidToB)), "Rush B cannot be followed by another B execute");
+        var sightings = new Reports();
+        sightings.Observe(3, 8, new(-1730, 1500, 36), 16);
+        sightings.Observe(3, 9, new(-1800, 1510, 36), 17);
+        Expect(Dust2.PressuredSite(0, false, sightings.SiteSightings(false, 18, out var inside), inside) == false,
+            "Two B tunnel contacts trigger support without grenades");
+        Expect(Dust2.PressuredSite(0, false, sightings.SiteSightings(false, 21, out inside), inside) == null &&
+            Dust2.PressuredSite(2, false, 2, false) == null, "Expired and conflicting contacts do not rotate defenders");
+        Expect(Dust2.PressuredSite(0, false, 1, true) == false && Dust2.PressuredSite(0, false, 1, false) == null,
+            "One on-site contact distinguishes a breach from one enemy outside");
+        Expect(!Dust2.AtRetakeEntry(new(425,2222,99), new(-2010,2120,4)) &&
+            Dust2.AtRetakeEntry(new(-1920,2208,4), new(-2010,2120,4)), "Distant CT rotates to B and yields at the site");
+        var radar = new Reports();
+        radar.ObserveCtRadar(1, new(-1936, 2208, 3), 5);
+        radar.ObserveCtRadar(2, new(-1936, 2208, 3), 5);
+        Expect(radar.SiteSightings(false, 5, out inside) == 2 && inside && radar.NextCall(3, 5.4f) == null,
+            "Two human-spotted opponents inform CT rotations without fabricating a bot call");
+        var drops = new RoundKnifeDrops();
+        int spawned = 0;
+        bool Spawn() { spawned++; return true; }
+        for (uint donor = 1; donor <= 2; donor++)
+            for (int attempt = 0; attempt < 5; attempt++)
+                for (uint friend = 1; friend <= 5; friend++)
+                    drops.Place(donor, friend, Spawn);
+        Expect(spawned == 8 && drops.Count == 8 && !drops.Has(1, 1) && drops.Has(2, 1),
+            "Two donors give each of four teammates one physical copy across five timer retries");
+        drops.Clear();
+        Expect(!drops.Place(1, 2, () => false) && drops.Count == 0 && drops.Place(1, 2, Spawn),
+            "Failed creation can retry, and delivery resets the next round");
         var oldSettings = new StudioSettings();
         Expect(oldSettings.Value("ReactionTime") == 250 && oldSettings.Value("BurstRest") == 230, "Old settings acquire gentler defaults");
         oldSettings.Tuning["ReactionTime"] = 7000;

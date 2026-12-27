@@ -12,7 +12,8 @@ public sealed partial class BotCrosshair
     private readonly Dictionary<byte, float> nextFootstepCall = new();
     private float nextDefenseCheck;
     private readonly Dictionary<string, float> defenseCalls = new();
-    private bool reinforcedSite;
+    private float nextRotation;
+    private int rotationsOrdered, retakesOrdered, retakeArrivals;
     private int stepSync, utilityCalls;
 
     private void RegisterTeamSignals()
@@ -29,7 +30,7 @@ public sealed partial class BotCrosshair
                 footsteps[player.Slot] = (player.TeamNum, point, now);
             if (!dust2) return HookResult.Continue;
             byte hearingTeam = player.TeamNum == 2 ? (byte)3 : (byte)2;
-            foreach (var listener in Utilities.GetPlayers())
+            foreach (var listener in BotStudio.GameRoster.Players())
             {
                 if (listener.TeamNum != hearingTeam || !EligibleBot(listener)) continue;
                 var ear = listener.PlayerPawn.Value!;
@@ -56,11 +57,11 @@ public sealed partial class BotCrosshair
         });
     }
 
-    private bool FollowTeammateSteps(int slot, State state, byte team, Vector3 pos, float now, bool canRun)
+    private bool FollowTeammateSteps(int slot, State state, byte team, Vector3 pos, float now, bool canRun, bool rotation = false)
     {
-        bool heard = canRun && studio.Value("FriendlySteps") == 1 && footsteps.Values.Any(step =>
+        bool heard = canRun && (rotation || studio.Value("FriendlySteps") == 1 && footsteps.Values.Any(step =>
             step.Team == team && now - step.Time < 0.95f && MathF.Abs(step.Position.Z - pos.Z) < 105f &&
-            Vector3.DistanceSquared(step.Position, pos) <= 445f * 445f);
+            Vector3.DistanceSquared(step.Position, pos) <= 445f * 445f));
         if (heard && state.FollowRun == 0)
         {
             StopWalking(slot, state);
@@ -91,7 +92,7 @@ public sealed partial class BotCrosshair
         };
         if (site == null) return;
         byte team = thrower.TeamNum == 2 ? (byte)3 : (byte)2;
-        var witness = Utilities.GetPlayers().Where(p => p.TeamNum == team && EligibleBot(p))
+        var witness = BotStudio.GameRoster.Players().Where(p => p.TeamNum == team && EligibleBot(p))
             .Select(p => (Player: p, Position: Position(p.PlayerPawn.Value!.AbsOrigin!)))
             .Where(p => MathF.Abs(p.Position.Z - point.Z) < 410f && Vector3.DistanceSquared(p.Position, point) <= 715f * 715f)
             .OrderBy(p => Vector3.DistanceSquared(p.Position, point)).FirstOrDefault().Player;
@@ -110,8 +111,7 @@ public sealed partial class BotCrosshair
         string detail = observed > 0 ? $"，已看到{Dust2.CountPeople(observed)}" : "";
         SayFor(team, witness.Slot, attack ? $"{site} 点像在打，连续道具{detail}。" : $"{lane} 有敌方{kind}{detail}。");
         utilityCalls++;
-        if (team == 3 && attack && observed >= 2 && !reinforcedSite && !planted && moveTo != null)
-            ReinforceSite(site, now);
+
     }
 
     // Stand near a recorded Dust II release so NadeSystem can evaluate its own
@@ -129,7 +129,7 @@ public sealed partial class BotCrosshair
             _ => (Vector3.Zero, 0)
         };
         if (weapon == 0 || defenseCalls.GetValueOrDefault(lane!) > now) return;
-        var helper = Utilities.GetPlayers().Where(p => p.TeamNum == 3 && p.Slot != witness && EligibleBot(p) &&
+        var helper = BotStudio.GameRoster.Players().Where(p => p.TeamNum == 3 && p.Slot != witness && EligibleBot(p) &&
             !teamOrders.ContainsKey(p.Slot) && CanReceiveOrder(p.Slot) && HasWeapon(p.PlayerPawn.Value!, weapon) &&
             p.PlayerPawn.Value!.Bot is { IsEnemyVisible: false, IsAttacking: false })
             .Select(p => (Player: p, Distance: Vector3.Distance(Position(p.PlayerPawn.Value!.AbsOrigin!), stand)))
@@ -140,24 +140,38 @@ public sealed partial class BotCrosshair
         defenseCalls[lane!] = now + 9f;
     }
 
-    private void ReinforceSite(string site, float now)
+    private void AssignRotations(CCSPlayerController[] active, float now, Vector3? bomb)
     {
-        var team = Utilities.GetPlayers().Where(player => player is { IsValid: true, TeamNum: 3, PawnIsAlive: true } &&
-            player.PlayerPawn.Value?.AbsOrigin != null).ToArray();
-        if (team.Length < 3) return;
-        bool targetA = site == "A";
-        int otherAnchors = team.Count(p => Dust2.NearSite(Position(p.PlayerPawn.Value!.AbsOrigin!), !targetA));
-        Vector3 destination = targetA ? new(1070, 2179, 8) : new(-1390, 2290, 6);
-        var rotation = team.Where(p => EligibleBot(p) && CanReceiveOrder(p.Slot) && !teamOrders.ContainsKey(p.Slot))
-            .Select(p => (Player: p, Position: Position(p.PlayerPawn.Value!.AbsOrigin!)))
-            .Where(p => !Dust2.NearSite(p.Position, targetA) &&
-                (!Dust2.NearSite(p.Position, !targetA) || otherAnchors >= 2) &&
-                Vector3.DistanceSquared(p.Position, destination) < 2600f * 2600f)
-            .OrderBy(p => Vector3.DistanceSquared(p.Position, destination)).FirstOrDefault();
-        if (rotation.Player == null) return;
-        Vector3 focus = targetA ? new(1341, 1956, 62) : new(-1964, 1651, 98);
-        teamOrders[rotation.Player.Slot] = new(rotation.Player.PlayerPawn.Value!.Handle, destination, focus,
-            now + 9f, $"我回防 {site}，另一边留一个。", true);
-        reinforcedSite = true;
+        if (!dust2 || moveTo == null || (!bomb.HasValue && now < nextRotation)) return;
+        bool a;
+        if (bomb is { } c4) a = c4.X > 0;
+        else
+        {
+            int atA = reports.SiteSightings(true, now, out bool inA);
+            int atB = reports.SiteSightings(false, now, out bool inB);
+            if (Dust2.PressuredSite(atA, inA, atB, inB) is not bool siteA) return;
+            a = siteA;
+        }
+        var ct = active.Where(p => p.TeamNum == 3 && p.PlayerPawn.Value?.AbsOrigin != null).ToArray();
+        var goal = bomb ?? (a ? new Vector3(1070, 2179, 8) : new Vector3(-1712, 2303, 3));
+        int other = ct.Count(p => Dust2.NearSite(Position(p.PlayerPawn.Value!.AbsOrigin!), !a));
+        foreach (var p in ct.Where(EligibleBot).OrderBy(p => Vector3.DistanceSquared(Position(p.PlayerPawn.Value!.AbsOrigin!), goal)))
+        {
+            var pawn = p.PlayerPawn.Value!;
+            Vector3 pos = Position(pawn.AbsOrigin!);
+            if (pawn.IsDefusing || !CanReceiveOrder(p.Slot)) continue;
+            if (bomb.HasValue ? Dust2.AtRetakeEntry(pos, goal) : Dust2.NearSite(pos, a)) continue;
+            if (teamOrders.TryGetValue(p.Slot, out var existing) && (existing.Retake || !bomb.HasValue)) continue;
+            if (!bomb.HasValue && (pawn.Bot is { IsEnemyVisible: true } || (Dust2.NearSite(pos, !a) && other < 2 && ct.Length > 2))) continue;
+            string site = a ? "A" : "B";
+            teamOrders[p.Slot] = new(pawn.Handle, goal, a ? new(1341, 1956, 64) : new(-2003, 1788, 95),
+                now + (bomb.HasValue ? 50f : 15f), bomb.HasValue ? $"包在 {site}，我来回防。" : $"我去补 {site}。", true)
+                { Rotation = true, Retake = bomb.HasValue };
+            if (bomb.HasValue) { retakesOrdered++; continue; }
+            rotationsOrdered++;
+            nextRotation = now + 6f;
+            break;
+        }
     }
+
 }

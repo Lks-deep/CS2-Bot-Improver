@@ -14,10 +14,13 @@ $round = 'private HookResult OnRoundPrestart(EventRoundPrestart @event, GameEven
 $main = Replace-Entry ($main.Replace("`r`n", "`n")) "$round`n    {" "$round`n    {`n        ClearDrops();`n        ReloadStudio();"
 $main = Replace-Entry $main '_roller.RollLoadout(team, music)' 'StudioLoadout(player.PlayerName, team, music)'
 $main = Replace-Entry $main '_roller.RollLoadout((byte)@event.Team, music)' 'StudioLoadout(player.PlayerName, (byte)@event.Team, music)'
-$main = Replace-Entry $main 'ModuleVersion => "1.3.5"' 'ModuleVersion => "1.3.5-studio.3"'
+$main = Replace-Entry $main 'ModuleVersion => "1.3.5"' 'ModuleVersion => "1.3.5-studio.4"'
 $main = Replace-Entry $main '_pendingRerolls.Remove(playerSlot);' "_pendingRerolls.Remove(playerSlot);`n        lastDrop.Remove(playerSlot);"
 $global = 'global using System; global using System.Linq; global using System.Collections.Generic; global using System.IO; [assembly: System.Reflection.AssemblyVersion("2.0.0.0")]'
-$trees = @($Shared) + @([Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($global),
+$roster = Get-Content 'addons/counterstrikesharp/plugins/BotCrosshair/GameRoster.cs' -Raw
+$trees = @($Shared) + @([Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($roster),
+    [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText((Get-Content "$PSScriptRoot/RoundKnifeDrops.cs" -Raw)),
+    [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($global),
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($main, $null, 'BotRandomizer.cs'),
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText((Get-Content "$PSScriptRoot/StudioRandomizer.cs" -Raw), $null, 'StudioRandomizer.cs'))
 $trees += @(Get-ChildItem "$randomizer/Cosmetics" -Filter '*.cs' | ForEach-Object {

@@ -4,7 +4,7 @@ param(
     [switch]$StageOnly,
     [switch]$ReuseStudio,
     [string]$StudioExe = 'CS2BotStudio.exe',
-    [string]$Notes = "全新控制台；火力、瞄准与原版参数可视化；Dust II 按经济选择战术，增加 AD 支架、脚步协同和队友直接发刀。"
+    [string]$Notes = "队友脚边发刀；沙二分段进点，按目击补防，下包后回防。"
 )
 
 $ErrorActionPreference = 'Stop'

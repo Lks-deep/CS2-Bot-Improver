@@ -21,7 +21,7 @@ public sealed partial class BotCrosshair
     private void PickWarmupActors()
     {
         pickedWarmupActors = true;
-        var bots = Utilities.GetPlayers().Where(p => p is { IsValid: true, IsBot: true, PawnIsAlive: true, TeamNum: 2 or 3 })
+        var bots = BotStudio.GameRoster.Players().Where(p => p is { IsValid: true, IsBot: true, PawnIsAlive: true, TeamNum: 2 or 3 })
             .OrderBy(_ => Random.Shared.Next()).Take(Random.Shared.Next(1, 3)).ToArray();
         foreach (var bot in bots)
         {

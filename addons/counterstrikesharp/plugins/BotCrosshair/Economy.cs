@@ -76,7 +76,7 @@ public sealed partial class BotCrosshair
         if (!dust2 || !frozen || freezeStart <= 0 || now < nextEconomyCheck ||
             Utilities.GetGameRules() is not { WarmupPeriod: false, BuyTimeEnded: false, TotalRoundsPlayed: > 0 }) return;
         nextEconomyCheck = now + 0.55f;
-        var players = Utilities.GetPlayers().Where(p => p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3,
+        var players = BotStudio.GameRoster.Players().Where(p => p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3,
             PlayerPawn.Value.InBuyZone: true, InGameMoneyServices: not null }).ToArray();
         if (!decidedEconomy)
         {

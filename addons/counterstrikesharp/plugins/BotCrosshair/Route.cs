@@ -167,6 +167,12 @@ internal sealed class Reports
         seen[key] = new(point, now, first, reporter, place, awp);
     }
 
+    public void ObserveCtRadar(nint enemy, Vector3 point, float now)
+    {
+        if (seen.TryGetValue((3, enemy), out var last) && last.Reporter >= 0 && now - last.Time < 0.85f) return;
+        Observe(3, enemy, point, now, place: Dust2.Callout(point));
+    }
+
     public Call? NextCall(byte team, float now)
     {
         if (nextTeamCall.GetValueOrDefault(team) > now) return null;
@@ -209,6 +215,20 @@ internal sealed class Reports
         foreach (var report in seen)
             if (report.Key.Team == team && now - report.Value.Time <= 6 && Routes.AtLong(report.Value.Point))
                 count++;
+        return count;
+    }
+
+    public int SiteSightings(bool a, float now, out bool onSite)
+    {
+        int count = 0;
+        onSite = false;
+        foreach (var entry in seen)
+        {
+            var sight = entry.Value;
+            if (entry.Key.Team != 3 || now - sight.Time > 3f || !Dust2.NearSite(sight.Point, a)) continue;
+            count++;
+            onSite |= Dust2.Callout(sight.Point) == (a ? "A 包点" : "B 包点");
+        }
         return count;
     }
 

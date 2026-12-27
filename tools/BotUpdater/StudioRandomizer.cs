@@ -20,29 +20,35 @@ public sealed partial class BotRandomizerPlugin
     private string SettingsFile => Path.GetFullPath(Path.Combine(ModuleDirectory, "../../data/BotCrosshair/studio.json"));
 
     private int giftRound;
-    private readonly HashSet<(int Slot, uint Pawn)> createdKnives = new();
-    private readonly Dictionary<byte, int[]> giftDonors = new();
-    private readonly Dictionary<(int Slot, uint Pawn), (string Donor, ushort Definition, int Paint, bool Verified)> gifts = new();
+    private readonly RoundKnifeDrops gifts = new();
+    private readonly Dictionary<byte, uint[]> giftDonors = new();
+    private bool giftWindow;
     private string giftStatus = "等待回合开始";
 
     private void RegisterStudio()
     {
         AddCommand("css_studioknife", "Request a knife from the teammate under your crosshair", RequestKnife);
+        AddCommand("css_d", "Drop your knife appearance at each living teammate's feet", ShareMyKnife);
+        AddCommandListener("say", ChatKnife);
+        AddCommandListener("say_team", ChatKnife);
         RegisterListener<Listeners.OnMapEnd>(ResetDrops);
         RegisterListener<Listeners.OnMapStart>(_ => ReloadStudio());
         AddCommand("css_studiogifts", "Show local round knife delivery status", (_, info) => info.ReplyToCommand(giftStatus));
         RegisterEventHandler<EventRoundStart>((_, _) =>
         {
+            giftWindow = true;
             ScheduleGifts();
             return HookResult.Continue;
         });
         RegisterEventHandler<EventRoundEnd>((_, _) =>
         {
+            giftWindow = false;
             giftRound++;
             return HookResult.Continue;
         });
         RegisterEventHandler<EventRoundFreezeEnd>((_, _) =>
         {
+            giftWindow = true;
             ScheduleGifts();
             return HookResult.Continue;
         });
@@ -153,7 +159,7 @@ public sealed partial class BotRandomizerPlugin
         giftRound++;
         gifts.Clear();
         giftDonors.Clear();
-        createdKnives.Clear();
+        giftWindow = false;
         giftStatus = "等待本回合发刀";
     }
 
@@ -172,17 +178,83 @@ public sealed partial class BotRandomizerPlugin
         return null;
     }
 
-    private CCSWeaponBase? DonorKnife(CCSPlayerController player)
+    private static CCSPlayerController[] GiftPlayers() =>
+        GameRoster.Players()
+            .Where(p => p.TeamNum is 2 or 3 && !p.ControllingBot &&
+                p.PlayerPawn.Value is { IsValid: true, Health: > 0, AbsOrigin: not null }).ToArray();
+
+    private KnifeSelection? DonorAppearance(CCSPlayerController player, out int seed)
     {
-        var pawn = player.PlayerPawn.Value!;
-        var knife = PlayerKnife(pawn);
-        if (knife == null) return null;
-        if (knife.AttributeManager.Item.ItemDefinitionIndex < 500 && GetOrCreateState(player) is { } state)
+        seed = 0;
+        var knife = PlayerKnife(player.PlayerPawn.Value!);
+        var configured = player.IsBot ? GetOrCreateState(player)?.Loadout.Knife : null;
+        if (knife != null)
         {
-            _applicator!.ApplyKnife(player, pawn, state.Loadout.Knife);
-            knife = PlayerKnife(pawn);
+            var definition = knife.AttributeManager.Item.ItemDefinitionIndex;
+            if (definition >= 500 || configured == null && definition is 42 or 59)
+            {
+                int paint = knife.FallbackPaintKit;
+                seed = knife.FallbackSeed;
+                float wear = knife.FallbackWear;
+                var item = knife.AttributeManager.Item;
+                foreach (var attr in item.AttributeList.Attributes.Concat(item.NetworkedDynamicAttributes.Attributes))
+                {
+                    if (attr.AttributeDefinitionIndex == 6 && float.IsFinite(attr.Value) && attr.Value > 0) paint = (int)attr.Value;
+                    if (attr.AttributeDefinitionIndex == 7 && float.IsFinite(attr.Value)) seed = (int)attr.Value;
+                    if (attr.AttributeDefinitionIndex == 8 && float.IsFinite(attr.Value)) wear = Math.Clamp(attr.Value, 0, 1);
+                }
+                return new(definition, paint, wear);
+            }
         }
-        return knife?.AttributeManager.Item.ItemDefinitionIndex >= 500 ? knife : null;
+        return configured;
+    }
+
+    private int DropForTeam(CCSPlayerController donor, CCSPlayerController[] team, KnifeSelection knife, int seed)
+    {
+        int dropped = 0;
+        foreach (var friend in team)
+        {
+            if (friend.Slot == donor.Slot || friend.TeamNum != donor.TeamNum ||
+                friend.PlayerPawn.Value?.AbsOrigin is not { } feet) continue;
+            bool placed = gifts.Place(donor.EntityHandle.Raw, friend.EntityHandle.Raw, () =>
+            {
+                var drop = CounterStrikeSharp.API.Modules.Cvars.ConVar<bool>.Find("mp_drop_knife_enable");
+                if (drop != null && !drop.Value) drop.Value = true;
+                var copy = _applicator!.SpawnKnife(knife, seed, new Vector(feet.X, feet.Y, feet.Z + 14));
+                if (copy == null) return false;
+                copies.Add(new CHandle<CBaseEntity>(copy.EntityHandle.Raw));
+                return true;
+            });
+            if (!placed) continue;
+            dropped++;
+            if (!friend.IsBot) friend.PrintToChat($"[队伍] {donor.PlayerName}：我的刀放你脚边了。");
+        }
+        return dropped;
+    }
+
+    private HookResult ChatKnife(CCSPlayerController? caller, CommandInfo command)
+    {
+        if (caller == null || command.ArgCount < 2 || !command.GetArg(1).Trim().Equals(".d", StringComparison.OrdinalIgnoreCase))
+            return HookResult.Continue;
+        ShareMyKnife(caller, command);
+        return HookResult.Handled;
+    }
+
+    private void ShareMyKnife(CCSPlayerController? caller, CommandInfo info)
+    {
+        if (!giftWindow || caller is not { IsValid: true, PawnIsAlive: true } || _applicator == null)
+        {
+            info.ReplyToCommand("进入本地对局并存活时可用 .d 发刀。");
+            return;
+        }
+        var team = GiftPlayers().Where(p => p.TeamNum == caller.TeamNum).ToArray();
+        if (!team.Any(p => p.Slot == caller.Slot) || DonorAppearance(caller, out int seed) is not { } knife)
+        {
+            info.ReplyToCommand("当前没有可复制的刀。");
+            return;
+        }
+        int count = DropForTeam(caller, team, knife, seed);
+        info.ReplyToCommand($"本次在队友脚边放了 {count} 把刀，每回合每位队友限领你的一把。");
     }
 
     private void ScheduleGifts()
@@ -204,55 +276,33 @@ public sealed partial class BotRandomizerPlugin
         }
         try
         {
-            var players = Utilities.GetPlayers().Where(p => p is { IsValid: true, IsHLTV: false,
-                PawnIsAlive: true, TeamNum: 2 or 3 } && p.PlayerPawn.Value is { IsValid: true }).ToArray();
-            int humans = 0, donors = 0, verified = 0, missing = 0;
-            foreach (var team in players.GroupBy(p => p.TeamNum))
+            var players = GiftPlayers();
+            int bots = 0, donors = 0, ready = 0, humans = 0, pending = 0;
+            foreach (var group in players.GroupBy(p => p.TeamNum))
             {
-                var friends = team.Where(p => !p.IsBot && !p.ControllingBot).OrderBy(p => p.Slot).ToArray();
-                if (friends.Length == 0) continue;
-                humans += friends.Length;
-                var available = team.Where(p => p.IsBot && !p.HasBeenControlledByPlayerThisRound)
-                    .Select(p => (Player: p, Knife: DonorKnife(p)))
-                    .Where(p => p.Knife != null)
-                    .ToDictionary(p => p.Player.Slot);
-                if (!giftDonors.TryGetValue(team.Key, out var slots) || !slots.Any(available.ContainsKey))
+                var team = group.ToArray();
+                if (!team.Any(p => !p.IsBot)) continue;
+                humans += team.Count(p => !p.IsBot);
+                var candidates = team.Where(p => p.IsBot).ToArray();
+                bots += candidates.Length;
+                if (!giftDonors.TryGetValue(group.Key, out var selected) || selected.Length == 0)
                 {
-                    slots = available.Keys.OrderBy(_ => Random.Shared.Next()).Take(Random.Shared.Next(1, 3)).ToArray();
-                    giftDonors[team.Key] = slots;
+                    selected = candidates.OrderBy(_ => Random.Shared.Next()).Take(Random.Shared.Next(1, 3))
+                        .Select(p => p.EntityHandle.Raw).ToArray();
+                    giftDonors[group.Key] = selected;
                 }
-                slots = slots.Where(available.ContainsKey).ToArray();
-                donors += slots.Length;
-                for (int i = 0; i < friends.Length; i++)
+                foreach (var donor in candidates.Where(p => selected.Contains(p.EntityHandle.Raw)))
                 {
-                    var player = friends[i];
-                    var pawn = player.PlayerPawn.Value!;
-                    var key = (player.Slot, pawn.EntityHandle.Raw);
-                    var target = PlayerKnife(pawn);
-                    if (target == null && slots.Length > 0 && pawn.WeaponServices is { } inventory &&
-                        inventory.MyWeapons.Count > 0 && inventory.MyWeapons.All(h => h.Value is { IsValid: true }) && createdKnives.Add(key))
-                        target = player.GiveNamedItem<CCSWeaponBase>(player.TeamNum == 2 ? "weapon_knife_t" : "weapon_knife");
-                    if (target is not { IsValid: true }) { missing++; continue; }
-                    if (gifts.TryGetValue(key, out var gift) &&
-                        target.AttributeManager.Item.ItemDefinitionIndex == gift.Definition && target.FallbackPaintKit == gift.Paint)
+                    donors++;
+                    if (DonorAppearance(donor, out int seed) is { } knife)
                     {
-                        verified++;
-                        if (!gift.Verified)
-                        {
-                            gifts[key] = (gift.Donor, gift.Definition, gift.Paint, true);
-                            player.PrintToChat($"[队伍] {gift.Donor}：我的刀已经发给你了，按 3 查看。");
-                        }
-                        continue;
+                        ready++;
+                        DropForTeam(donor, team, knife, seed);
                     }
-                    if (slots.Length == 0) continue;
-                    var donor = available[slots[i % slots.Length]];
-                    var source = donor.Knife!;
-                    _applicator.CopyKnifeAppearance(source, target);
-                    string name = string.Concat(donor.Player.PlayerName.Where(c => !char.IsControl(c)).Take(24));
-                    gifts[key] = (name, source.AttributeManager.Item.ItemDefinitionIndex, source.FallbackPaintKit, false);
+                    pending += team.Count(p => p.Slot != donor.Slot && !gifts.Has(donor.EntityHandle.Raw, p.EntityHandle.Raw));
                 }
             }
-            giftStatus = $"自动发刀：真人 {humans}，可发刀队友 {donors}，已核对收件 {verified}，等待刀槽 {missing}。";
+            giftStatus = $"真人 {humans}，同队机器人 {bots}，发刀人 {donors}，刀型就绪 {ready}，已生成地面刀 {gifts.Count}，待发 {pending}。";
             if (log) Logger.LogInformation("[Bot Studio] {Status}", giftStatus);
         }
         catch (Exception ex)
@@ -281,7 +331,7 @@ public sealed partial class BotRandomizerPlugin
             var end = new Vector(eye.X + direction.X * 200, eye.Y + direction.Y * 200, eye.Z + direction.Z * 200);
             var hit = Trace.TraceEndShape(eye, end, pawn, new TraceOptions { InteractsWith = Masks.Shot });
             var target = hit.DidHit() ? hit.HitEntity() : null;
-            var teammate = Utilities.GetPlayers().FirstOrDefault(p =>
+            var teammate = GameRoster.Players().FirstOrDefault(p =>
                 p.IsValid && p.IsBot && p.PawnIsAlive && !p.HasBeenControlledByPlayerThisRound &&
                 p.TeamNum == player.TeamNum && target != null && p.PlayerPawn.Value?.Handle == target.Handle);
             if (teammate?.PlayerPawn.Value is not { IsValid: true, AbsOrigin: { } teammateOrigin } teammatePawn)
@@ -325,42 +375,33 @@ public sealed partial class BotRandomizerPlugin
 
 internal sealed partial class CosmeticApplicator
 {
-    internal void CopyKnifeAppearance(CCSWeaponBase original, CCSWeaponBase copy)
-    {
-        var source = original.AttributeManager.Item;
-        var definition = source.ItemDefinitionIndex;
-        copy.AcceptInput("ChangeSubclass", value: definition.ToString());
-        var view = copy.AttributeManager.Item;
-        view.ItemDefinitionIndex = definition;
-        view.EntityQuality = source.EntityQuality;
-        view.Initialized = true;
-        view.AttributeList.Attributes.RemoveAll();
-        view.NetworkedDynamicAttributes.Attributes.RemoveAll();
-        AssignItemId(view);
-        copy.FallbackPaintKit = original.FallbackPaintKit;
-        copy.FallbackSeed = original.FallbackSeed;
-        copy.FallbackWear = original.FallbackWear;
-        if (NativeAvailable && copy.FallbackPaintKit > 0)
-            SetTextureAttributes(view.NetworkedDynamicAttributes, view.AttributeList,
-                copy.FallbackPaintKit, copy.FallbackSeed, copy.FallbackWear);
-        Utilities.SetStateChanged(copy, "CEconEntity", "m_nFallbackPaintKit");
-        Utilities.SetStateChanged(copy, "CEconEntity", "m_nFallbackSeed");
-        Utilities.SetStateChanged(copy, "CEconEntity", "m_flFallbackWear");
-        Utilities.SetStateChanged(copy, "CEconEntity", "m_AttributeManager");
-    }
-
     internal CCSWeaponBase? CopyKnife(CCSWeaponBase original, Vector position)
     {
-        var source = original.AttributeManager.Item;
-        var definition = source.ItemDefinitionIndex;
-        if (definition == 31 || definition == 0) return null;
+        ushort def = original.AttributeManager.Item.ItemDefinitionIndex;
+        if (def is 0 or 31) return null;
+        return SpawnKnife(new(def, original.FallbackPaintKit, original.FallbackWear), original.FallbackSeed, position);
+    }
+
+    internal CCSWeaponBase? SpawnKnife(KnifeSelection knife, int seed, Vector position)
+    {
         var copy = Utilities.CreateEntityByName<CCSWeaponBase>("weapon_knife");
         if (copy is not { IsValid: true }) return null;
         try
         {
             copy.DispatchSpawn();
             copy.Teleport(position, new QAngle(0, 0, 0), new Vector(0, 0, 0));
-            CopyKnifeAppearance(original, copy);
+            copy.AcceptInput("ChangeSubclass", value: knife.DefIndex.ToString());
+            var view = copy.AttributeManager.Item;
+            view.ItemDefinitionIndex = knife.DefIndex;
+            view.EntityQuality = 3;
+            view.Initialized = true;
+            AssignItemId(view);
+            copy.FallbackPaintKit = knife.PaintKit;
+            copy.FallbackSeed = seed;
+            copy.FallbackWear = knife.Wear;
+            if (NativeAvailable && knife.PaintKit > 0)
+                SetTextureAttributes(view.NetworkedDynamicAttributes, view.AttributeList, knife.PaintKit, seed, knife.Wear);
+            Utilities.SetStateChanged(copy, "CEconEntity", "m_AttributeManager");
             copy.CanBePickedUp = true;
             return copy;
         }

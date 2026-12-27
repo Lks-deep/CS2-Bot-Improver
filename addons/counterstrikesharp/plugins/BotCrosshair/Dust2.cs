@@ -4,6 +4,15 @@ namespace BotCrosshair;
 
 internal static class Dust2
 {
+    public static bool AtRetakeEntry(Vector3 at, Vector3 target) =>
+        MathF.Abs(at.Z - target.Z) < 70f && Vector3.DistanceSquared(at, target) < 300f * 300f;
+
+    public static bool? PressuredSite(int a, bool inA, int b, bool inB)
+    {
+        bool threatA = inA || a >= 2, threatB = inB || b >= 2;
+        return threatA == threatB ? null : threatA;
+    }
+
     public static string? Callout(Vector3 point)
     {
         float x = point.X, y = point.Y, z = point.Z;

@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.4.0";
+    public override string ModuleVersion => "2.5.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -249,6 +249,7 @@ public sealed partial class BotCrosshair : BasePlugin
             $"eco={ecoCalls} rifle_shares={sharedRifles} jump_checks={jumpChecks} opening_flashes={openingFlashes} " +
             $"native_tuned={nativeTuned} native_rejected={nativeRejected} shoulder_holds={shoulderHolds} " +
             $"utility_calls={utilityCalls} step_sync={stepSync} " +
+            $"rotate_orders={rotationsOrdered} retake_orders={retakesOrdered} retake_arrivals={retakeArrivals} " +
             $"rollout_over_150={openings.Values.Count(a => a.PeakRunSpeed > 150)}/{openings.Count}");
     }
 
@@ -437,8 +438,11 @@ public sealed partial class BotCrosshair : BasePlugin
         Vector3? nearby = reports.Nearby(pawn.TeamNum, pos, now);
         bool danger = localDanger || now < state.DangerUntil || nearby.HasValue;
         Vector3? caution = reports.Caution(pawn.TeamNum, pos, now);
+        bool rotationTravel = teamOrders.TryGetValue(slot, out var assignment) && assignment.Rotation &&
+            assignment.Pawn == state.Pawn && now < assignment.Expires && (!planted || assignment.Retake) &&
+            Vector3.DistanceSquared(pos, assignment.Target) > 600f * 600f;
         bool followingSteps = FollowTeammateSteps(slot, state, pawn.TeamNum, pos, now,
-            grounded && !localDanger && !pawn.IsScoped && !bot.IsOpeningDoor);
+            grounded && !localDanger && !pawn.IsScoped && !bot.IsOpeningDoor, rotationTravel);
         if (followingSteps) bot.IsRunning = true;
         Vector3? orderFocus = UpdateTeamOrder(slot, state, pawn, bot, pos, eye, localDanger, now);
         bool freshSpawn = openingStarted > 0 && now - openingStarted < DustOpenings.InitialRun;
@@ -447,6 +451,11 @@ public sealed partial class BotCrosshair : BasePlugin
         bool sprint = UpdateOpening(slot, state, bot, pos, now, openingThreat, grounded);
         if (sprint && freshSpawn && openings.TryGetValue(slot, out var rollout))
             rollout.PeakRunSpeed = MathF.Max(rollout.PeakRunSpeed, speed);
+        if (rotationTravel && state.Action != 0)
+        {
+            StopActions(slot, state);
+            StopView(slot, state, bot);
+        }
         if (UpdateLongFlash(slot, state, pawn, bot, pos, now, dt, speed, grounded, danger, TraceTo)) return;
         Vector3? approach = bot.ApproachPointCount > 0 ? Position(bot.ApproachPointViewPosition) : null;
         var route = Routes.Decide(dust2, pawn.TeamNum, pos, movement, Position(bot.GoalPosition),
@@ -459,7 +468,7 @@ public sealed partial class BotCrosshair : BasePlugin
             !weapon.InReload && !pawn.IsScoped && !bot.IsCrouching;
         bool starting = sprint && now - openingStarted < 1f;
         bool lastAlive = dust2 && (pawn.TeamNum == 2 ? liveT : liveCt) == 1;
-        Vector3? shortFocus = dust2 && !starting
+        Vector3? shortFocus = dust2 && !rotationTravel && !starting
             ? Dust2.ShortCheck(pos, movement, Position(bot.GoalPosition)) : null;
         bool quietEntry = studio.Value("QuietClutch") == 1 && lastAlive && !sprint && !localDanger && !followingSteps && timeLeft > 14 &&
             (canTravel || shortFocus.HasValue || route.Focus.HasValue || nearby.HasValue);
@@ -490,7 +499,7 @@ public sealed partial class BotCrosshair : BasePlugin
         Vector3 headLine = new(0, 0, 62);
         Vector3? focus = (nearby ?? noise) + headLine ?? orderFocus ?? sniperFocus ?? holdFocus ?? shortFocus ?? caution + headLine ?? route.Focus;
         if (!sprint && (!state.OpeningWaiting || state.Action == Shoulder) && UpdateActions(slot, state, pawn, bot, eye, movement, now,
-            canTravel && !quietEntry && !state.OpeningQuiet && !shortFocus.HasValue && !orderFocus.HasValue,
+            canTravel && !rotationTravel && !quietEntry && !state.OpeningQuiet && !shortFocus.HasValue && !orderFocus.HasValue,
             danger || (followingSteps && state.Action == Shoulder), route, TraceTo))
             return;
         bool walking = (quietEntry || state.OpeningQuiet) && grounded && !followingSteps && !danger;
@@ -518,6 +527,14 @@ public sealed partial class BotCrosshair : BasePlugin
                         TraceTo(intended) >= 0.9f)
                         StartPeek(slot, state, eye, intended, movement, now, TraceTo, deliberate: true);
                 }
+                if (assignment is { Rotation: true, CheckedEntry: false } && orderFocus.HasValue &&
+                    studio.Peeks && !rotationTravel && !danger && grounded && canTravel && !pawn.IsScoped &&
+                    (!assignment.Retake || timeLeft > 12) && TraceTo(intended) >= 0.98f &&
+                    !bot.EyeAnglesUnderPathFinderControl)
+                {
+                    StartPeek(slot, state, eye, intended, movement, now, TraceTo, deliberate: true);
+                    assignment.CheckedEntry = state.Action == Peek;
+                }
                 if (grounded && speed < 28f && !danger && !followingSteps && !bot.EyeAnglesUnderPathFinderControl &&
                     (holdFocus.HasValue || shortFocus.HasValue || orderFocus.HasValue) &&
                     ReadView(pawn).OffsetTo(goal).Length() <= 14f)
@@ -527,7 +544,7 @@ public sealed partial class BotCrosshair : BasePlugin
                 return;
             }
         }
-        bool canCheck = !starting && canTravel && !bot.IsEnemyVisible && !bot.IsAttacking && !rotate &&
+        bool canCheck = !starting && !rotationTravel && canTravel && !bot.IsEnemyVisible && !bot.IsAttacking && !rotate &&
             !bot.EyeAnglesUnderPathFinderControl && focus.HasValue &&
             Routes.Ahead(pos, movement, focus.Value, 900) && !BlockedBySmoke(eye, focus.Value);
         if (!canCheck || now >= state.CornerUntil) state.Corner = null;

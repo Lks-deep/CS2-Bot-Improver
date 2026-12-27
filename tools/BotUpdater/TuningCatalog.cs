@@ -49,7 +49,7 @@ namespace BotStudio
             new TuningParameter("FriendlySteps", Tactics, "跟随队友脚步", "", 0, 1, 1, 1, "听到附近同队快跑的实际脚步事件后，短暂切回跑步。"),
             new TuningParameter("UtilityMode", Tactics, "原版道具频率", "", 0, 4, 2, 1, "调整原版 NadeSystem 的投掷频率。"),
             new TuningParameter("UtilityCalls", Tactics, "敌方道具报点", "", 0, 1, 1, 1, "附近听到敌方道具时发队伍消息，有持续迹象时提示哪边在打。"),
-            new TuningParameter("AutoKnife", Tactics, "队友主动发刀", "", 0, 1, 1, 1, "每回合由有人类队友的阵营选一名机器人，把刀具外观直接发给队友。"),
+            new TuningParameter("AutoKnife", Tactics, "队友主动发刀", "", 0, 1, 1, 1, "每回合由有真人的队伍选一至两名机器人，在每位存活队友脚边放一把自己的刀。"),
             new TuningParameter("Skill", Native, "Skill · 基础熟练度", "%", 0, 100, 72, 1, "原项目的人机熟练度。"),
             new TuningParameter("AimFocusInitial", Native, "AimFocusInitial · 初始瞄准误差", "°×100", 0, 1200, 165, 5, "165 代表 1.65°。原版开始追踪时的误差范围。"),
             new TuningParameter("AimFocusDecay", Native, "AimFocusDecay · 误差衰减", "%", 0, 100, 27, 1, "原版跟踪时的误差衰减比例。"),

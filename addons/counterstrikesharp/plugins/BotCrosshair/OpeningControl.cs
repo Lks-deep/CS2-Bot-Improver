@@ -21,7 +21,7 @@ public sealed partial class BotCrosshair
         public readonly byte Team = team;
         public bool Started;
         public float PeakRunSpeed;
-        public int Leg;
+        public int Leg = route.Entry.HasValue ? -1 : 0;
         public float PauseUntil;
         public float HoldUntil;
         public bool Finished;
@@ -46,7 +46,7 @@ public sealed partial class BotCrosshair
     private void ChoosePlans()
     {
         if (!dust2 || roundPlans.Count != 0 || Utilities.GetGameRules()?.WarmupPeriod == true) return;
-        var players = Utilities.GetPlayers().Where(p => p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 }).ToArray();
+        var players = BotStudio.GameRoster.Players().Where(p => p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 }).ToArray();
         foreach (var team in players.GroupBy(p => p.TeamNum))
         {
             byte side = team.Key;
@@ -99,7 +99,7 @@ public sealed partial class BotCrosshair
         if (moveTo == null) return;
         ChoosePlans();
 
-        var teams = Utilities.GetPlayers().Where(EligibleBot).GroupBy(p => p.TeamNum);
+        var teams = BotStudio.GameRoster.Players().Where(EligibleBot).GroupBy(p => p.TeamNum);
         foreach (var team in teams)
         {
             DustPlan plan = PlanFor(team.Key);
@@ -122,7 +122,7 @@ public sealed partial class BotCrosshair
             }
             if (team.Key == 2 && plan == DustPlan.Default)
             {
-                var sniper = assigned.FirstOrDefault(r => r.Value.Name == "控中路" &&
+                var sniper = assigned.FirstOrDefault(r => r.Value.Name == "控中路" && DustOpenings.AwpSpawn(Position(players[r.Key].PlayerPawn.Value!.AbsOrigin!)) &&
                     HasWeapon(players[r.Key].PlayerPawn.Value!, 9));
                 if (sniper.Value.Name != null) assigned[sniper.Key] = DustOpenings.SuicideAwp;
             }
@@ -162,7 +162,7 @@ public sealed partial class BotCrosshair
         if (assigned != null && moveTo != null)
         {
             var route = assigned.Route;
-            Vector3? stage = assigned.Leg == 0 ? route.Via : assigned.Leg == 1 ? route.Second : null;
+            Vector3? stage = assigned.Leg switch { -1 => route.Entry, 0 => route.Via, 1 => route.Second, _ => null };
             Vector3 target = stage ?? route.Target;
             bool reached = DustOpenings.IsLongFlash(route)
                 ? Vector3.DistanceSquared(position, target) < 32f * 32f
@@ -180,7 +180,7 @@ public sealed partial class BotCrosshair
             if (reached && !state.OpeningWaiting && stage.HasValue)
             {
                 assigned.Leg++;
-                stage = assigned.Leg == 1 ? route.Second : null;
+                stage = assigned.Leg switch { 0 => route.Via, 1 => route.Second, _ => null };
                 target = stage ?? route.Target;
                 reached = OpeningRoute.Reached(position, target);
             }
@@ -280,7 +280,7 @@ public sealed partial class BotCrosshair
         if (announceAt == 0 || Server.CurrentTime < announceAt) return;
         announceAt = 0;
         if (moveTo == null) return;
-        var players = Utilities.GetPlayers().Where(p => p.IsValid).ToArray();
+        var players = BotStudio.GameRoster.Players().Where(p => p.IsValid).ToArray();
         foreach (var team in openingPlans)
         {
             var roles = players.Where(p =>
