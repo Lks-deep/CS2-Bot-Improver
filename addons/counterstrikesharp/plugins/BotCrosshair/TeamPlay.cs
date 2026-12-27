@@ -34,6 +34,9 @@ public sealed partial class BotCrosshair
         footsteps.Clear();
         utility.Clear();
         reinforcedSite = false;
+        nextDefenseCheck = 0;
+        defenseCalls.Clear();
+        nextFootstepCall.Clear();
         jumpTeams.Clear();
         liveT = liveCt = 0;
         timeLeft = 0;
@@ -154,6 +157,7 @@ public sealed partial class BotCrosshair
     {
         bool awp = enemy.WeaponServices?.ActiveWeapon.Value is { IsValid: true } active &&
             new CCSWeaponBase(active.Handle).AttributeManager.Item.ItemDefinitionIndex == 9;
+        if (dust2 && team == 3) SupportWithUtility(slot, position, now);
         reports.Observe(team, enemy.Handle, position, now, slot, dust2 ? Dust2.Callout(position) : null, awp);
     }
 

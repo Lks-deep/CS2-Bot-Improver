@@ -18,7 +18,10 @@ internal readonly record struct OpeningRoute(string Name, Vector3 Target, Vector
 internal static class DustOpenings
 {
     public const float Duration = 15f;
-    public const float InitialRun = 2.5f;
+    public const float InitialRun = 3.2f;
+
+    public static bool QuietApproach(float elapsed, bool finalLeg, float distanceSquared) =>
+        elapsed >= InitialRun && finalLeg && distanceSquared < 210f * 210f;
 
     private static readonly Vector3 LongDoors = new(651, 753, 4);
     private static readonly Vector3 LongCross = new(1070, 2179, 8);
@@ -51,11 +54,12 @@ internal static class DustOpenings
     public static bool IsLongFlash(OpeningRoute route) => route == LongFlash || route == CtLongFlash;
 
     private static readonly OpeningRoute CtLong = new("抢 A 大", new(1469, 1736, -2), LongCross,
-        Call: "我抢 A 大，后面有闪可以给我反清。");
-    private static readonly OpeningRoute CtLongSupport = new("补 A 大", new(1341, 1956, 0), LongCross);
-    private static readonly OpeningRoute CtShort = new("守 A 小", new(425, 2222, 99));
-    private static readonly OpeningRoute CtMid = new("看中门", new(-533, 2106, -119));
-    private static readonly OpeningRoute CtB = new("守 B", new(-1936, 2208, 3), BDoors);
+        Call: "我抢 A 大，后面有闪可以给我反清。", HoldFocus: new(905, 1033, 66));
+    private static readonly OpeningRoute CtLongSupport = new("补 A 大", new(1341, 1956, 0), LongCross, HoldFocus: new(1256, 1595, 66));
+    private static readonly OpeningRoute CtShort = new("守 A 小", new(425, 2222, 99), HoldFocus: new(350, 2000, 161));
+    private static readonly OpeningRoute CtMid = new("看中门", new(-533, 2106, -119), HoldFocus: new(-481, 1758, -58));
+    private static readonly OpeningRoute CtB = new("守 B", new(-1936, 2208, 3), BDoors, HoldFocus: new(-2003, 1788, 95));
+    private static readonly OpeningRoute CtBDoors = new("守 B 门补防", new(-1628, 2466, 6), HoldFocus: new(-1390, 2290, 68));
     private static readonly OpeningRoute CtShortPush = new("A 小前压", new(317, 1787, 88), CtShort.Target,
         Call: "我走 A 小前压一波。");
     private static readonly OpeningRoute CtMidPush = new("中路前压", new(-481, 1758, -120), CtMid.Target,
@@ -70,6 +74,9 @@ internal static class DustOpenings
         HoldFocus: new(-1964, 1651, 98));
     private static readonly OpeningRoute CtLongHold = new("架 A 大过点", LongCross,
         HoldFocus: new(1341, 1956, 64));
+    private static readonly Vector3[] RushPositions = [new(-2010, 1964, 5), new(-1776, 1991, 1),
+        new(-2105, 2247, 4), new(-1712, 2303, 3), new(-1973, 2484, 27)];
+    private static readonly string[] RushRoles = ["冲 B 洞·首进", "冲 B 洞·补枪", "冲 B 洞·清近角", "冲 B 洞·看门", "冲 B 洞·断后"];
     private static readonly OpeningRoute RushB = UpperB with { Name = "冲 B 洞", Pause = 0f };
 
     public static DustPlan Pick(byte team, int bots, bool lowEconomy, int aggression, int rushWeight,
@@ -133,7 +140,7 @@ internal static class DustOpenings
             for (int i = 0; i < line.Length; i++)
             {
                 var route = i == 0 ? RushB with { Call = "经济局走 B 洞，我第一个进，跟我补枪。" } : RushB;
-                assignments.Add(line[i].Slot, route);
+                assignments.Add(line[i].Slot, route with { Name = RushRoles[i % RushRoles.Length], Target = RushPositions[i % RushPositions.Length] });
             }
             return assignments;
         }
@@ -170,16 +177,16 @@ internal static class DustOpenings
         {
             (true, DustPlan.Long) => [CtLongSupport, CtMid, CtShort],
             (true, DustPlan.DelayedLong) => [CtMid, CtShortPush, CtShort],
-            (true, DustPlan.MidToB) => [CtShort, CtMidPush, CtShort],
+            (true, DustPlan.MidToB) => [CtShort, CtMidPush, CtBDoors],
             (true, DustPlan.Conservative) => [CtMid with { Pause = hold, HoldFocus = new(-481, 1758, -58) },
-                CtShort with { Pause = hold, HoldFocus = new(385, 1995, 161) }, CtShort],
-            (true, _) => [CtMid, CtShort, CtShort],
+                CtShort with { Pause = hold, HoldFocus = new(385, 1995, 161) }, CtBDoors],
+            (true, _) => [CtMid, CtShort, CtBDoors],
             (false, DustPlan.Long) => [TLongSupport, TMid, TShort],
             (false, DustPlan.DelayedLong) => [TLongSupport with
                 { Via = DelayedLong.Via, Second = LongDoors, Pause = delay }, TMid, TShort],
-            (false, DustPlan.MidToB) => [MidB, MidB, UpperB],
+            (false, DustPlan.MidToB) => [MidB with { Target = new(-1712, 2303, 3) }, MidB with { Name = "中门跟进补枪", Target = new(-1628, 2466, 6), Call = null }, UpperB with { Name = "B 洞跟进断后", Target = new(-2010, 1964, 5) }],
             (false, DustPlan.Conservative) => [TMidHold with { Pause = hold }, TShortHold with { Pause = hold },
-                TShortSupport],
+                TShortSupport with { Target = new(327, 1386, 4) }],
             _ => [TMid, TShort, TShortSupport]
         };
         for (int i = 0; i < pool.Count && i < remaining.Length; i++)

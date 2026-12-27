@@ -43,10 +43,10 @@ internal static class RouteChecks
         var delayed = DustOpenings.Assign(2, DustPlan.DelayedLong, tSpawns);
         Expect(delayed[1].Pause > 2f && delayed[1].Second.HasValue, "Delayed Long reserves a covered wait before taking doors");
         var split = DustOpenings.Assign(2, DustPlan.MidToB, tSpawns);
-        Expect(split[2].Target == split[5].Target && split[2].Via != split[5].Via && split[2].Second.HasValue,
+        Expect(split[2].Target != split[5].Target && split[2].Via != split[5].Via && split[2].Second.HasValue,
             "Mid-to-B and upper tunnels have separate approaches to the same site");
         var rush = DustOpenings.Assign(2, DustPlan.BRush, tSpawns);
-        Expect(rush.Count == 5 && rush.Values.All(role => role.Name == "冲 B 洞") && rush[5].Call != null,
+        Expect(rush.Count == 5 && rush.Values.All(role => role.Name.StartsWith("冲 B 洞")) && rush[5].Call != null,
             "Low-economy B rush sends the entire lineup, led by the closest spawn");
         var holdPlan = DustOpenings.Assign(2, DustPlan.Conservative, tSpawns, hold: 4.5f);
         Expect(holdPlan[1].Pause == 4.5f && holdPlan[1].HoldFocus.HasValue && holdPlan[5].HoldFocus.HasValue,
@@ -62,6 +62,23 @@ internal static class RouteChecks
         Expect(Enumerable.Range(0, 80).All(_ => DustOpenings.Pick(3, 5, true, 100, 100, null, null, random) != DustPlan.BRush) &&
             Enumerable.Range(0, 80).All(_ => DustOpenings.Pick(2, 5, false, 100, 100, null, null, random) != DustPlan.BRush),
             "B rush weighting requires both the T side and low team economy");
+        foreach (var plan in Enum.GetValues<DustPlan>())
+        {
+            var roles = DustOpenings.Assign(2, plan, tSpawns).Values;
+            Expect(roles.Select(r => r.Target).Distinct().Count() == 5, $"T {plan} five distinct destinations");
+            roles = DustOpenings.Assign(3, plan, ctSpawns).Values;
+            Expect(roles.Select(r => r.Target).Distinct().Count() == 5, $"CT {plan} five distinct destinations");
+        }
+        Expect(!DustOpenings.QuietApproach(0.4f, true, 100) && !DustOpenings.QuietApproach(6, false, 100) &&
+            DustOpenings.QuietApproach(6, true, 100), "Quiet entry only on the final approach after rollout");
+        var warnings = new Reports();
+        warnings.Warn(3, new(320, 320, 0), 5, false);
+        Expect(warnings.Caution(3, new(260, 260, 0), 6).HasValue && warnings.Caution(2, new(260, 260, 0), 6) == null &&
+            warnings.Caution(3, new(260, 260, 0), 8) == null && warnings.NextCall(3, 6) == null, "Approximate sound stays local and expires without a sighting");
+        Vector3 deathLocation = new(-490, 1000, -60);
+        warnings.Warn(2, deathLocation, 11, true);
+        Expect(warnings.Caution(2, deathLocation, 14).HasValue && warnings.Caution(2, deathLocation, 16) == null &&
+            warnings.LongCount(2, 12) == 0, "Friendly death memory cannot identify an enemy");
         var oldSettings = new StudioSettings();
         Expect(oldSettings.Value("ReactionTime") == 250 && oldSettings.Value("BurstRest") == 230, "Old settings acquire gentler defaults");
         oldSettings.Tuning["ReactionTime"] = 7000;

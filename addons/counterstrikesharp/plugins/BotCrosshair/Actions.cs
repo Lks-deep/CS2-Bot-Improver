@@ -47,14 +47,32 @@ public sealed partial class BotCrosshair
 
     private void Warmup(int slot, State state, CCSPlayerPawn pawn, CCSBot bot, CCSWeaponBase weapon)
     {
-        if (controller == null || !warmupActors.TryGetValue(slot, out var habit) ||
-            bot.IsAttacking || bot.IsEnemyVisible || pawn.IsDefusing) return;
+        if (controller == null || pawn.IsDefusing) return;
         float now = Server.CurrentTime;
+        if (state.SwitchesLeft < 0)
+        {
+            state.SwitchesLeft = Random.Shared.Next(3) == 0 ? Random.Shared.Next(1, 4) * 2 : 0;
+            state.NextFidget = now + 0.28f + Random.Shared.NextSingle() * 0.65f;
+        }
+        if (state.SwitchesLeft > 0 && now >= state.NextFidget)
+        {
+            bool drawGun = state.SwitchesLeft % 2 == 0;
+            if (drawGun) Draw(slot, state, pawn, weapon, now);
+            else
+            {
+                state.NextKnife = now;
+                EquipKnife(slot, state, pawn, now);
+            }
+            state.SwitchesLeft--;
+            state.NextFidget = now + 0.21f + Random.Shared.NextSingle() * 0.13f;
+        }
+        else if (state.SwitchesLeft % 2 == 0) EquipKnife(slot, state, pawn, now);
+        if (!warmupActors.TryGetValue(slot, out var habit)) habit = WarmupHabit.Glance;
         if (state.WarmupStep == 0)
         {
             state.ActionStart = now + 0.25f + Random.Shared.NextSingle() * 1.5f;
             state.ActionYaw = (Random.Shared.Next(2) == 0 ? -1 : 1) *
-                (habit == WarmupHabit.Turn ? Random.Shared.Next(2, 5) * 90f : 16f + Random.Shared.NextSingle() * 21f);
+                (habit == WarmupHabit.Turn ? Random.Shared.Next(2, 5) * 90f : 5f + Random.Shared.NextSingle() * 22f);
             state.ActionEnd = state.ActionStart + (habit == WarmupHabit.Turn ? 1.6f : 1.15f);
             state.WarmupStep = 1;
         }
@@ -63,8 +81,6 @@ public sealed partial class BotCrosshair
         {
             StopView(slot, state, bot);
             StopActions(slot, state);
-            if (habit == WarmupHabit.Inspect && state.WarmupStep is 2 or 3)
-                Draw(slot, state, pawn, weapon, now);
             state.WarmupStep = 4;
             return;
         }
@@ -81,7 +97,7 @@ public sealed partial class BotCrosshair
         float progress = Math.Clamp((now - state.ActionStart) / (state.ActionEnd - state.ActionStart), 0f, 1f);
         if (habit is WarmupHabit.Glance or WarmupHabit.Turn)
         {
-            float phase = habit == WarmupHabit.Turn ? progress * progress * (3f - 2f * progress) : MathF.Sin(progress * MathF.PI);
+            float phase = habit == WarmupHabit.Turn ? progress * progress * (3f - 2f * progress) : MathF.Sin(progress * 2f * MathF.PI);
             Aim initial = state.ActionView;
             state.View = new(initial.Pitch + 3f * MathF.Sin(progress * MathF.PI),
                 Aim.Wrap(initial.Yaw + phase * state.ActionYaw));

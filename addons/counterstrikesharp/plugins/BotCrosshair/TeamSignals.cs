@@ -1,6 +1,7 @@
 using System.Numerics;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Utils;
 
 namespace BotCrosshair;
 
@@ -8,6 +9,9 @@ public sealed partial class BotCrosshair
 {
     private readonly Dictionary<int, (byte Team, Vector3 Position, float Time)> footsteps = new();
     private readonly Dictionary<(byte Team, string Site), (float Last, float Said, int Count, bool Attack)> utility = new();
+    private readonly Dictionary<byte, float> nextFootstepCall = new();
+    private float nextDefenseCheck;
+    private readonly Dictionary<string, float> defenseCalls = new();
     private bool reinforcedSite;
     private int stepSync, utilityCalls;
 
@@ -15,12 +19,34 @@ public sealed partial class BotCrosshair
     {
         RegisterEventHandler<EventPlayerFootstep>((ev, _) =>
         {
-            if (frozen || studio.Value("FriendlySteps") == 0 ||
-                ev.Userid is not { IsValid: true, IsBot: false, PawnIsAlive: true, TeamNum: 2 or 3 } player ||
+            if (!enabled || !mapReady || frozen ||
+                ev.Userid is not { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 } player ||
                 player.PlayerPawn.Value is not { AbsOrigin: { } origin } pawn) return HookResult.Continue;
             Vector3 speed = Position(pawn.AbsVelocity);
-            if (speed.X * speed.X + speed.Y * speed.Y >= 150f * 150f)
-                footsteps[player.Slot] = (player.TeamNum, Position(origin), Server.CurrentTime);
+            Vector3 point = Position(origin);
+            float now = Server.CurrentTime;
+            if (!player.IsBot && studio.Value("FriendlySteps") == 1 && speed.X * speed.X + speed.Y * speed.Y >= 150f * 150f)
+                footsteps[player.Slot] = (player.TeamNum, point, now);
+            if (!dust2) return HookResult.Continue;
+            byte hearingTeam = player.TeamNum == 2 ? (byte)3 : (byte)2;
+            foreach (var listener in Utilities.GetPlayers())
+            {
+                if (listener.TeamNum != hearingTeam || !EligibleBot(listener)) continue;
+                var ear = listener.PlayerPawn.Value!;
+                Vector3 here = Position(ear.AbsOrigin!);
+                if (MathF.Abs(here.Z - point.Z) > 90 || Vector3.DistanceSquared(here, point) > 570f * 570f) continue;
+                var from = new CounterStrikeSharp.API.Modules.Utils.Vector(here.X, here.Y, here.Z + ear.ViewOffset.Z);
+                var to = new CounterStrikeSharp.API.Modules.Utils.Vector(point.X, point.Y, point.Z + 32);
+                if (Trace.TraceEndShape(from, to, ear, World).Fraction < 0.97f) continue;
+                reports.Warn(hearingTeam, point, now, false);
+                if (now >= nextFootstepCall.GetValueOrDefault(hearingTeam) && Dust2.Callout(point) is { } lane &&
+                    reports.CountNear(hearingTeam, point, now, 430, 1.5f) == 0)
+                {
+                    SayFor(hearingTeam, listener.Slot, $"{lane}方向有脚步。");
+                    nextFootstepCall[hearingTeam] = now + 6f;
+                }
+                break;
+            }
             return HookResult.Continue;
         });
         RegisterEventHandler<EventHegrenadeDetonate>((ev, _) =>
@@ -86,6 +112,32 @@ public sealed partial class BotCrosshair
         utilityCalls++;
         if (team == 3 && attack && observed >= 2 && !reinforcedSite && !planted && moveTo != null)
             ReinforceSite(site, now);
+    }
+
+    // Stand near a recorded Dust II release so NadeSystem can evaluate its own
+    // lineup, inventory and cooldown rules. The witness keeps watching the entry.
+    private void SupportWithUtility(int witness, Vector3 contact, float now)
+    {
+        if (planted || moveTo == null || studio.Value("UtilityMode") == 0 || now < nextDefenseCheck) return;
+        nextDefenseCheck = now + 0.4f;
+        string? lane = Dust2.Callout(contact);
+        (Vector3 stand, int weapon) = lane switch
+        {
+            "B 洞" => (new(-1281, 2249, 6), 45),
+            "A 大" or "A 大大坑" => (new(976, 2320, 13), 45),
+            "A 小" => (new(597, 2367, 70), 48),
+            _ => (Vector3.Zero, 0)
+        };
+        if (weapon == 0 || defenseCalls.GetValueOrDefault(lane!) > now) return;
+        var helper = Utilities.GetPlayers().Where(p => p.TeamNum == 3 && p.Slot != witness && EligibleBot(p) &&
+            !teamOrders.ContainsKey(p.Slot) && CanReceiveOrder(p.Slot) && HasWeapon(p.PlayerPawn.Value!, weapon) &&
+            p.PlayerPawn.Value!.Bot is { IsEnemyVisible: false, IsAttacking: false })
+            .Select(p => (Player: p, Distance: Vector3.Distance(Position(p.PlayerPawn.Value!.AbsOrigin!), stand)))
+            .Where(p => p.Distance < 500).OrderBy(p => p.Distance).FirstOrDefault().Player;
+        if (helper == null) return;
+        teamOrders[helper.Slot] = new(helper.PlayerPawn.Value!.Handle, stand, contact + new Vector3(0, 0, 62),
+            now + 4.5f, $"我去{lane}道具位支援。", true);
+        defenseCalls[lane!] = now + 9f;
     }
 
     private void ReinforceSite(string site, float now)

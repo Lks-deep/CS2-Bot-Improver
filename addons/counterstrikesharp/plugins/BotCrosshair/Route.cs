@@ -122,8 +122,38 @@ internal sealed class Reports
     private readonly Dictionary<(byte Team, string Place), (float Time, int Count, bool Awp)> called = new();
     private readonly Dictionary<byte, float> nextTeamCall = new();
 
+    private readonly Dictionary<(byte Team, bool Death), (Vector3 Point, float Time)> warnings = new();
+
+    public void Warn(byte team, Vector3 point, float now, bool death)
+    {
+        if (team is not (2 or 3)) return;
+        // Sound is a region. A teammate's death is a known location, without a killer position.
+        if (!death) point = new(MathF.Round(point.X / 160) * 160, MathF.Round(point.Y / 160) * 160, point.Z);
+        if (!warnings.TryGetValue((team, death), out var previous) || now >= previous.Time)
+            warnings[(team, death)] = (point, now);
+    }
+
+    public Vector3? Caution(byte team, Vector3 pos, float now)
+    {
+        Vector3? best = null;
+        float newest = -1;
+        for (int i = 0; i < 2; i++)
+        {
+            bool death = i == 1;
+            if (warnings.TryGetValue((team, death), out var w) && now - w.Time <= (death ? 4f : 2f) &&
+                w.Time > newest && MathF.Abs(pos.Z - w.Point.Z) < 145f &&
+                Vector3.DistanceSquared(pos, w.Point) < 870f * 870f)
+            {
+                newest = w.Time;
+                best = w.Point;
+            }
+        }
+        return best;
+    }
+
     public void Clear()
     {
+        warnings.Clear();
         seen.Clear();
         called.Clear();
         nextTeamCall.Clear();

@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.3.0";
+    public override string ModuleVersion => "2.4.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -29,6 +29,8 @@ public sealed partial class BotCrosshair : BasePlugin
         public long KnifeToken;
         public float NextKnife;
         public float NextDraw;
+        public float NextFidget;
+        public int SwitchesLeft = -1;
         public float DangerUntil;
         public float LastMoving;
         public long WalkToken;
@@ -143,6 +145,8 @@ public sealed partial class BotCrosshair : BasePlugin
         {
             if (ev.Userid is { IsValid: true } victim)
             {
+                if (mapReady && enabled && dust2 && !frozen && victim.PlayerPawn.Value?.AbsOrigin is { } death)
+                    reports.Warn(victim.TeamNum, Position(death), Server.CurrentTime, true);
                 ConsiderTrade(victim, ev.Attacker);
                 teamOrders.Remove(victim.Slot);
                 Release(victim.Slot);
@@ -244,7 +248,8 @@ public sealed partial class BotCrosshair : BasePlugin
             $"callouts={contactChats} short_checks={shortChecks} trade_orders={trades} site_orders={siteHolds} " +
             $"eco={ecoCalls} rifle_shares={sharedRifles} jump_checks={jumpChecks} opening_flashes={openingFlashes} " +
             $"native_tuned={nativeTuned} native_rejected={nativeRejected} shoulder_holds={shoulderHolds} " +
-            $"utility_calls={utilityCalls} step_sync={stepSync}");
+            $"utility_calls={utilityCalls} step_sync={stepSync} " +
+            $"rollout_over_150={openings.Values.Count(a => a.PeakRunSpeed > 150)}/{openings.Count}");
     }
 
     private void Clear()
@@ -288,7 +293,6 @@ public sealed partial class BotCrosshair : BasePlugin
         for (int slot = 0; slot < max; slot++)
         {
             var player = Utilities.GetPlayerFromSlot(slot);
-            if (frozen && !warmupActors.ContainsKey(slot)) continue;
             if (player is not { IsValid: true, IsBot: true, PawnIsAlive: true } ||
                 player.HasBeenControlledByPlayerThisRound ||
                 player.PlayerPawn.Value is not { IsValid: true } pawn ||
@@ -384,7 +388,8 @@ public sealed partial class BotCrosshair : BasePlugin
             {
                 state.JumpSawEnemy = true;
                 state.LastVisibleAt = now;
-                EndOpening(slot, state);
+                StopOpeningRun(slot, state);
+                if (openings.TryGetValue(slot, out var interrupted)) interrupted.CheckProgressAt = 0;
                 StopFollowingSteps(slot, state);
                 FinishLongFlash(slot, state, pawn, bot);
                 StopActions(slot, state);
@@ -421,20 +426,27 @@ public sealed partial class BotCrosshair : BasePlugin
             Recent(bot.AttackedTimestamp, now, 2f) || Recent(bot.LastSawEnemyTimestamp, now, 2f);
         Vector3? noise = null;
         if (Recent(bot.NoiseTimestamp, now, 1.5f) && bot.NoiseTravelDistance is > 0 and < 850 &&
-            bot.NoiseSource is { IsValid: true } source && source.TeamNum != pawn.TeamNum)
+            bot.NoiseSource is { IsValid: true } source && source.TeamNum is 2 or 3 && source.TeamNum != pawn.TeamNum)
         {
             noise = Position(bot.NoisePosition);
+            reports.Warn(pawn.TeamNum, noise.Value, bot.NoiseTimestamp, false);
             localDanger = true;
         }
         if (localDanger) state.DangerUntil = now + 2f;
         bool grounded = pawn.GroundEntity?.IsValid == true;
         Vector3? nearby = reports.Nearby(pawn.TeamNum, pos, now);
         bool danger = localDanger || now < state.DangerUntil || nearby.HasValue;
+        Vector3? caution = reports.Caution(pawn.TeamNum, pos, now);
         bool followingSteps = FollowTeammateSteps(slot, state, pawn.TeamNum, pos, now,
             grounded && !localDanger && !pawn.IsScoped && !bot.IsOpeningDoor);
         if (followingSteps) bot.IsRunning = true;
         Vector3? orderFocus = UpdateTeamOrder(slot, state, pawn, bot, pos, eye, localDanger, now);
-        bool sprint = UpdateOpening(slot, state, bot, pos, now, danger, grounded);
+        bool freshSpawn = openingStarted > 0 && now - openingStarted < DustOpenings.InitialRun;
+        bool openingThreat = freshSpawn ? noise.HasValue || nearby.HasValue || state.LastVisibleAt > 0 ||
+            Recent(bot.AttackedTimestamp, now, 1f) : danger;
+        bool sprint = UpdateOpening(slot, state, bot, pos, now, openingThreat, grounded);
+        if (sprint && freshSpawn && openings.TryGetValue(slot, out var rollout))
+            rollout.PeakRunSpeed = MathF.Max(rollout.PeakRunSpeed, speed);
         if (UpdateLongFlash(slot, state, pawn, bot, pos, now, dt, speed, grounded, danger, TraceTo)) return;
         Vector3? approach = bot.ApproachPointCount > 0 ? Position(bot.ApproachPointViewPosition) : null;
         var route = Routes.Decide(dust2, pawn.TeamNum, pos, movement, Position(bot.GoalPosition),
@@ -451,7 +463,7 @@ public sealed partial class BotCrosshair : BasePlugin
             ? Dust2.ShortCheck(pos, movement, Position(bot.GoalPosition)) : null;
         bool quietEntry = studio.Value("QuietClutch") == 1 && lastAlive && !sprint && !localDanger && !followingSteps && timeLeft > 14 &&
             (canTravel || shortFocus.HasValue || route.Focus.HasValue || nearby.HasValue);
-        bool mustDraw = !studio.RunWithKnife || route.Draw || danger || state.OpeningWaiting ||
+        bool mustDraw = !studio.RunWithKnife || route.Draw || danger || (caution.HasValue && !sprint) || state.OpeningWaiting ||
             shortFocus.HasValue || quietEntry || state.OpeningQuiet || orderFocus.HasValue ||
             (!running && !starting) || bot.IsStuck;
         if (mustDraw) Draw(slot, state, pawn, weapon, now);
@@ -476,7 +488,7 @@ public sealed partial class BotCrosshair : BasePlugin
         Vector3? holdFocus = (state.OpeningQuiet || state.OpeningWaiting) && openings.TryGetValue(slot, out var guard)
             ? guard.Route.HoldFocus : null;
         Vector3 headLine = new(0, 0, 62);
-        Vector3? focus = (noise ?? nearby) + headLine ?? orderFocus ?? shortFocus ?? sniperFocus ?? holdFocus ?? route.Focus;
+        Vector3? focus = (nearby ?? noise) + headLine ?? orderFocus ?? sniperFocus ?? holdFocus ?? shortFocus ?? caution + headLine ?? route.Focus;
         if (!sprint && (!state.OpeningWaiting || state.Action == Shoulder) && UpdateActions(slot, state, pawn, bot, eye, movement, now,
             canTravel && !quietEntry && !state.OpeningQuiet && !shortFocus.HasValue && !orderFocus.HasValue,
             danger || (followingSteps && state.Action == Shoulder), route, TraceTo))
@@ -485,18 +497,18 @@ public sealed partial class BotCrosshair : BasePlugin
         if (walking) Walk(slot, state, now);
         else if (followingSteps) StopWalking(slot, state);
 
-        if ((shortFocus.HasValue || orderFocus.HasValue || sniperFocus.HasValue || holdFocus.HasValue) &&
+        if ((shortFocus.HasValue || orderFocus.HasValue || sniperFocus.HasValue || holdFocus.HasValue || caution.HasValue || nearby.HasValue) &&
             focus is { } intended && !starting &&
             !bot.IsOpeningDoor && !BlockedBySmoke(eye, intended))
         {
-            if (TraceTo(intended) < 0.86f)
+            if (TraceTo(intended) < 0.98f)
             {
                 var edge = Corners.Find(eye, Aim.Toward(intended - eye).Yaw, TraceTo);
                 if (edge.HasValue) intended = edge.Value;
                 else intended = eye;
             }
             Aim goal = Aim.Toward(intended - eye);
-            if (intended != eye && PlausiblePreAim(pawn, goal))
+            if (intended != eye && (PlausiblePreAim(pawn, goal) || (holdFocus.HasValue && state.OpeningWaiting && goal.Pitch is > -32f and < 30f)))
             {
                 if (shortFocus.HasValue && state.LastShortCheck != shortFocus)
                 {

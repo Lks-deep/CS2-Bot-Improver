@@ -20,8 +20,10 @@ public sealed partial class BotCrosshair
         public readonly nint Pawn = pawn;
         public readonly byte Team = team;
         public bool Started;
+        public float PeakRunSpeed;
         public int Leg;
         public float PauseUntil;
+        public float HoldUntil;
         public bool Finished;
         public float NextRequest;
         public float CheckProgressAt;
@@ -144,12 +146,18 @@ public sealed partial class BotCrosshair
         if (openingStarted == 0 || state.OpeningEnded) return false;
         if (openings.TryGetValue(slot, out var assigned) && assigned.Pawn != state.Pawn)
             assigned = null;
-        if (danger || now - openingStarted >= (assigned?.Route.Timeout ?? DustOpenings.Duration) || assigned?.Finished == true || planted)
+        if (now - openingStarted >= (assigned?.Route.Timeout ?? DustOpenings.Duration) && (assigned == null || now >= assigned.HoldUntil) || assigned?.Finished == true || planted)
         {
             EndOpening(slot, state, assigned);
             return false;
         }
 
+        if (danger)
+        {
+            StopOpeningRun(slot, state);
+            if (assigned != null) assigned.CheckProgressAt = 0;
+            return false;
+        }
         bool initialRun = now - openingStarted < DustOpenings.InitialRun;
         if (assigned != null && moveTo != null)
         {
@@ -159,7 +167,7 @@ public sealed partial class BotCrosshair
             bool reached = DustOpenings.IsLongFlash(route)
                 ? Vector3.DistanceSquared(position, target) < 32f * 32f
                 : OpeningRoute.Reached(position, target);
-            if (reached && assigned.Leg == 0 && route.Pause > 0)
+            if (reached && assigned.Leg == 0 && route.Pause > 0 && (stage.HasValue || !route.HoldFocus.HasValue))
             {
                 if (assigned.PauseUntil == 0) assigned.PauseUntil = now + route.Pause;
                 state.OpeningWaiting = now < assigned.PauseUntil;
@@ -176,8 +184,13 @@ public sealed partial class BotCrosshair
                 target = stage ?? route.Target;
                 reached = OpeningRoute.Reached(position, target);
             }
+            if (reached && !stage.HasValue && route.HoldFocus.HasValue)
+            {
+                if (assigned.HoldUntil == 0) assigned.HoldUntil = now + MathF.Max(assigned.Team == 3 ? 13f : 2.5f, route.Pause);
+                state.OpeningWaiting = now < assigned.HoldUntil;
+            }
             if ((reached && !state.OpeningWaiting && !stage.HasValue) ||
-                (assigned.Started && now >= assigned.CheckProgressAt &&
+                (!initialRun && !state.OpeningWaiting && assigned.Started && assigned.CheckProgressAt > 0 && now >= assigned.CheckProgressAt &&
                  Vector3.DistanceSquared(assigned.LastPosition, position) < 80f * 80f))
             {
                 EndOpening(slot, state, assigned);
@@ -204,7 +217,7 @@ public sealed partial class BotCrosshair
                 StopOpeningRun(slot, state);
                 return false;
             }
-            if (route.HoldFocus.HasValue && Vector3.DistanceSquared(position, target) < 370f * 370f)
+            if (route.HoldFocus.HasValue && DustOpenings.QuietApproach(now - openingStarted, !stage.HasValue, Vector3.DistanceSquared(position, target)))
             {
                 state.OpeningQuiet = true;
                 StopOpeningRun(slot, state);
@@ -220,7 +233,7 @@ public sealed partial class BotCrosshair
         if (state.OpeningRun == 0)
         {
             long token = controller!.StartUsercmdSuppression(slot, (ulong)PlayerButtons.Speed);
-            state.OpeningRun = token > 0 ? token : -1;
+            state.OpeningRun = Math.Max(0, token);
         }
         bot.IsRunning = true;
         if (grounded) bot.IsCrouching = false;
