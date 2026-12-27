@@ -169,10 +169,18 @@ internal static class RouteChecks
         Expect(rear.X < -0.99f && Math.Abs(rear.Y) < 0.001f && rear.Z == 0, "Audible footsteps behind a listener resolve to a broad rear bearing");
         Expect(Dust2.SoundRange(false, false, true) < Dust2.SoundRange(false, false, false)
             && Dust2.SoundRange(true, true, false) < Dust2.SoundRange(true, false, false), "Walls attenuate steps and a suppressor shortens gunshot range");
-        Expect(Dust2.LastEnemySiteLoss(new(-1712,2303,3), 1) == false &&
-            Dust2.LastEnemySiteLoss(new(750,2400,100), 1) == true && Dust2.LastEnemySiteLoss(new(-1712,2303,3), 2) == null &&
-            Dust2.LastEnemySiteLoss(new(-440,1000,-62), 1) == null, "Last-enemy rotation requires a death at a recognized bombsite");
+        Expect(Dust2.Bombsite(new(-1712,2303,3)) == false &&
+            Dust2.Bombsite(new(750,2400,100)) == true &&
+            Dust2.Bombsite(new(-440,1000,-62)) == null, "Site-loss rotations use the death site independently of enemy count");
         drops.Clear();
+        var fromA = new Vector3(430,2220,99);
+        var bBomb = new Vector3(-1712,2303,3);
+        Expect(Dust2.RetakeLane(false,fromA,bBomb,0,34) == null, "First defender takes fastest native route");
+        Expect(Dust2.RetakeLane(false,fromA,bBomb,1,34)?.Name == "B 窗", "Second defender can split at B window");
+        Expect(Dust2.RetakeLane(false,fromA,bBomb,1,10) == null &&
+            Dust2.RetakeLane(false,new(-1700,2200,4),bBomb,1,30) == null, "Late or nearby defender avoids a detour");
+        Expect(Dust2.Guard(false,0).Lane != Dust2.Guard(false,1).Lane &&
+            Dust2.Bombsite(Dust2.Guard(false,1).Position) == false, "B site attackers hold different entrances after the plant");
         Expect(!drops.Place(1, 2, () => false) && drops.Count == 0 && drops.Place(1, 2, Spawn),
             "Failed creation can retry, and delivery resets the next round");
         var oldSettings = new StudioSettings();

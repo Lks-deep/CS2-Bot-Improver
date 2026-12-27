@@ -17,6 +17,8 @@ public sealed partial class BotCrosshair
         public readonly string Message = message;
         public readonly bool Hold = hold;
         public bool Rotation, Retake, CheckedEntry, Assist, KnownFocus = true;
+        public bool PostPlant, Entry;
+        public float LegDeadline;
         public bool Called;
         public float NextRequest;
         public Queue<Vector3> Via = new();
@@ -35,6 +37,8 @@ public sealed partial class BotCrosshair
     private void ResetTeamPlay()
     {
         teamOrders.Clear();
+        ResetCommunication();
+        breach = null;
         nextAssist.Clear();
         footsteps.Clear();
         heard.Clear();
@@ -58,6 +62,7 @@ public sealed partial class BotCrosshair
     {
         var speaker = Utilities.GetPlayerFromSlot(slot);
         if (speaker is not { IsValid: true, IsBot: true } || speaker.TeamNum != team) return;
+        lastTeamSpeech[team] = Server.CurrentTime;
         string name = string.Concat(speaker.PlayerName.Where(ch => !char.IsControl(ch)).Take(16));
         foreach (var teammate in BotStudio.GameRoster.Players())
             if (teammate is { IsValid: true, IsBot: false } && teammate.TeamNum == team)
@@ -103,6 +108,8 @@ public sealed partial class BotCrosshair
                     reports.ObserveCtRadar(enemy.Handle, Position(where), now);
                 }
         }
+        if (dust2 && moveTo != null) CoordinateAttackers(active, now, plantPosition);
+        UpdateIntentChat(active,now);
         if (!planted || plantPosition.HasValue) AssignRotations(active, now, plantPosition);
         if (!dust2 || splitCalled || planted || moveTo == null || liveCt != 2 ||
             openingStarted == 0 || now - openingStarted < 14f) return;
@@ -125,7 +132,7 @@ public sealed partial class BotCrosshair
     }
 
     private bool CanReceiveOrder(int slot) => controller != null &&
-        !controller.IsReplaying(slot) && !controller.IsLocked(slot, LockKind.All) && !controller.IsLocked(slot, LockKind.Aim);
+        !controller.IsReplaying(slot) && !controller.IsLocked(slot, LockKind.All) && (!controller.IsLocked(slot, LockKind.Aim) || states.GetValueOrDefault(slot)?.ViewToken > 0);
 
     private void ConsiderTrade(CCSPlayerController victim, CCSPlayerController? attacker, bool hurt = false)
     {
@@ -153,7 +160,7 @@ public sealed partial class BotCrosshair
         Vector3 eye, bool localDanger, float now)
     {
         if (!teamOrders.TryGetValue(slot, out var order)) return null;
-        if (order.Pawn != state.Pawn || now >= order.Expires || (order.Hold && planted && !order.Retake) || (order.Retake && !planted) || moveTo == null ||
+        if (order.Pawn != state.Pawn || now >= order.Expires || (planted && !order.Retake && !order.PostPlant) || (!planted && (order.Retake || order.PostPlant)) || moveTo == null ||
             (!order.Hold && order.KnownFocus && BlockedBySmoke(eye, order.Focus)))
         {
             teamOrders.Remove(slot);
@@ -168,8 +175,9 @@ public sealed partial class BotCrosshair
         if (localDanger && ((!order.Assist && !order.Rotation) || bot.IsAttacking || bot.IsEnemyVisible)) return null;
         Vector3? focus = !order.KnownFocus || (order.Rotation && Vector3.DistanceSquared(pos, order.Target) > 600f * 600f)
             ? null : order.Focus;
-        if (OpeningRoute.Reached(pos, order.Target) && order.Called && (!order.Hold || order.Rotation)) return focus;
+        if (OpeningRoute.Reached(pos, order.Target) && order.Called && (!order.Hold || order.Rotation || order.PostPlant || order.Entry)) return focus;
         if (now < order.NextRequest) return focus;
+        if (order.LegDeadline > 0 && (now >= order.LegDeadline || order.Retake && timeLeft < 12)) order.Via.Clear();
         while (order.Via.TryPeek(out var leg) && OpeningRoute.Reached(pos, leg)) order.Via.Dequeue();
         order.NextRequest = now + (order.Rotation ? 0.45f : 0.15f);
         if (!OrderMove(bot, order.Via.TryPeek(out var next) ? next : order.Target)) return null;
@@ -177,7 +185,8 @@ public sealed partial class BotCrosshair
         if (!order.Called)
         {
             order.Called = true;
-            SayFor(pawn.TeamNum, slot, order.Message);
+            if (!order.Rotation && !order.PostPlant || now - lastTeamSpeech.GetValueOrDefault(pawn.TeamNum) > 1.1f)
+                SayFor(pawn.TeamNum, slot, order.Message);
             if (order.Assist) hurtSupports++;
             if (order.Hold) siteHolds++;
             else trades++;

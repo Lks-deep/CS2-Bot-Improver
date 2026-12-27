@@ -4,7 +4,7 @@ param(
     [switch]$StageOnly,
     [switch]$ReuseStudio,
     [string]$StudioExe = 'CS2BotStudio.exe',
-    [string]$Notes = "错峰开局与胜利动作、沙二 A 大双人推进、架点横移、本机操作采集与键位轨迹回放。"
+    [string]$Notes = "真实持械投掷、沙二跟进与守包、分路回防、残局队聊与回合鼓励。"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,6 +55,9 @@ New-Item -ItemType Directory -Path (Split-Path "$release/$plugin") -Force | Out-
 $stream.Dispose()
 & "$PSScriptRoot/BuildRandomizer.ps1" -Metadata $metadata -Options $options -Shared @($shared, $tuning) -Output "$release/$randomizer"
 
+$nade = 'addons/counterstrikesharp/plugins/NadeSystem/NadeSystem.dll'
+& "$PSScriptRoot/BuildNades.ps1" -Metadata $metadata -Options $options -Output "$release/$nade"
+Copy-Item 'addons/counterstrikesharp/plugins/NadeSystem/LICENSE' "$release/NadeSystem-LICENSE.txt"
 $files = @($api, 'addons/BotController/bin/win64/BotController.dll', 'addons/BotController/gamedata.json',
     'addons/counterstrikesharp/plugins/BotControllerImpl/BotControllerImpl.dll')
 foreach ($file in $files) {
@@ -63,7 +66,7 @@ foreach ($file in $files) {
 }
 $original = @{}
 $hashes = @{}
-foreach ($file in $files + $plugin + $randomizer) {
+foreach ($file in $files + $plugin + $randomizer + $nade) {
     $hashes[$file] = (Get-FileHash "$release/$file").Hash
     $original[$file] = if ($file -eq $plugin) { $null } else { (Get-FileHash "$Game/$file").Hash }
 }

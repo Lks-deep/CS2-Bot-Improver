@@ -15,11 +15,37 @@ internal static class Dust2
         return new(MathF.Cos(yaw), MathF.Sin(yaw), 0);
     }
 
-    public static bool? LastEnemySiteLoss(Vector3 at, int enemies) => enemies != 1 ? null :
+    public static bool? Bombsite(Vector3 at) =>
         Callout(at) switch { "A 包点" => true, "B 包点" => false, _ => null };
 
     public static bool AtRetakeEntry(Vector3 at, Vector3 target) =>
         MathF.Abs(at.Z - target.Z) < 70f && Vector3.DistanceSquared(at, target) < 300f * 300f;
+
+    private static readonly (Vector3 Position, Vector3 Focus, string Lane)[] AGuards = [
+        (new(754,2413,136),new(1245,1744,66),"A 大"),
+        (new(425,2222,99),new(350,2000,161),"A 小"),
+        (new(597,2367,70),new(360,2340,25),"警家")];
+    private static readonly (Vector3 Position, Vector3 Focus, string Lane)[] BGuards = [
+        (new(-1712,2303,3),new(-1390,2290,68),"B 门"),
+        (new(-1936,2208,3),new(-2003,1788,95),"B 洞"),
+        (new(-1973,2484,27),new(-1436,2614,172),"B 窗")];
+    public static (Vector3 Position, Vector3 Focus, string Lane) Guard(bool a,int index)
+    {
+        var spots = a ? AGuards : BGuards;
+        return spots[index % spots.Length];
+    }
+
+    public static (Vector3 At, string Name)? RetakeLane(bool a,Vector3 from,Vector3 bomb,int assigned,int seconds)
+    {
+        float direct = Vector3.Distance(from,bomb);
+        if (assigned == 0 || assigned % 2 == 0 || seconds < 12 || direct < 400) return null;
+        // The first player uses the engine's fastest route. Only split the next
+        // player when the alternate entrance is nearby and time permits.
+        (Vector3 At,string Name) alternate = a ? (new(317,1787,88),"A 小") : (new(-1436,2614,118),"B 窗");
+        float path = Vector3.Distance(from,alternate.At) + Vector3.Distance(alternate.At,bomb);
+        if (a && (from.Z < -30 || from.X > 780) || path > direct + 340 || path / 210 + 8 > seconds) return null;
+        return alternate;
+    }
 
     public static bool? PressuredSite(int a, bool inA, int b, bool inB)
     {

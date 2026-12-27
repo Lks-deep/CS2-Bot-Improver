@@ -113,28 +113,9 @@ public sealed partial class BotCrosshair
         if (!enabled || !mapReady || !dust2 || frozen || moveTo == null || planted || victim.TeamNum != 3 ||
             attacker is not { IsValid: true, TeamNum: 2 } || victim.PlayerPawn.Value?.AbsOrigin is not { } at) return;
         var active = BotStudio.GameRoster.Players().Where(p => p.PawnIsAlive && p.Slot != victim.Slot).ToArray();
-        bool? site = Dust2.LastEnemySiteLoss(Position(at), active.Count(p => p.TeamNum == 2));
+        bool? site = Dust2.Bombsite(Position(at));
         if (!site.HasValue) return;
-        Vector3 target = site.Value ? new(1070,2179,8) : new(-1712,2303,3);
-        Vector3 focus = site.Value ? new(1341,1956,64) : new(-2003,1788,95);
-        foreach (var helper in active.Where(p => p.TeamNum == 3 && EligibleBot(p)))
-        {
-            var pawn = helper.PlayerPawn.Value!;
-            if (controller == null || controller.IsReplaying(helper.Slot) || controller.IsLocked(helper.Slot, LockKind.All) ||
-                (controller.IsLocked(helper.Slot, LockKind.Aim) && states.GetValueOrDefault(helper.Slot)?.ViewToken is null or <= 0) ||
-                pawn.IsDefusing || pawn.Bot is not { IsEnemyVisible: false, IsAttacking: false } ||
-                Dust2.AtRetakeEntry(Position(pawn.AbsOrigin!), target)) continue;
-            var order = new TeamOrder(pawn.Handle, target, focus, Server.CurrentTime + 28f,
-                site.Value ? "A 点队友掉了，我去补 A。" : "B 点队友掉了，我去补 B。", true) { Rotation = true };
-            var from = Position(pawn.AbsOrigin!);
-            if (!site.Value && Dust2.Callout(from) == "A 大" && from.Y < 1970)
-                order.Via.Enqueue(new(1267, 2042, 5));
-            if (!site.Value && from.X > 0)
-                order.Via.Enqueue(DustOpenings.CtRamp);
-            teamOrders[helper.Slot] = order;
-            if (states.TryGetValue(helper.Slot, out var s)) EndOpening(helper.Slot, s);
-            lossRotations++;
-        }
+        OrderDefenders(active, site.Value, null, Server.CurrentTime, true);
     }
 
     private bool FollowTeammateSteps(int slot, State state, byte team, Vector3 pos, float now, bool canRun, bool rotation = false)
@@ -232,26 +213,7 @@ public sealed partial class BotCrosshair
             if (Dust2.PressuredSite(atA, inA, atB, inB) is not bool siteA) return;
             a = siteA;
         }
-        var ct = active.Where(p => p.TeamNum == 3 && p.PlayerPawn.Value?.AbsOrigin != null).ToArray();
-        var goal = bomb ?? (a ? new Vector3(1070, 2179, 8) : new Vector3(-1712, 2303, 3));
-        int other = ct.Count(p => Dust2.NearSite(Position(p.PlayerPawn.Value!.AbsOrigin!), !a));
-        foreach (var p in ct.Where(EligibleBot).OrderBy(p => Vector3.DistanceSquared(Position(p.PlayerPawn.Value!.AbsOrigin!), goal)))
-        {
-            var pawn = p.PlayerPawn.Value!;
-            Vector3 pos = Position(pawn.AbsOrigin!);
-            if (pawn.IsDefusing || !CanReceiveOrder(p.Slot)) continue;
-            if (bomb.HasValue ? Dust2.AtRetakeEntry(pos, goal) : Dust2.NearSite(pos, a)) continue;
-            if (teamOrders.TryGetValue(p.Slot, out var existing) && (existing.Retake || !bomb.HasValue)) continue;
-            if (!bomb.HasValue && (pawn.Bot is { IsEnemyVisible: true } || (Dust2.NearSite(pos, !a) && other < 2 && ct.Length > 2))) continue;
-            string site = a ? "A" : "B";
-            teamOrders[p.Slot] = new(pawn.Handle, goal, a ? new(1341, 1956, 64) : new(-2003, 1788, 95),
-                now + (bomb.HasValue ? 50f : 15f), bomb.HasValue ? $"包在 {site}，我来回防。" : $"我去补 {site}。", true)
-                { Rotation = true, Retake = bomb.HasValue };
-            if (bomb.HasValue) { retakesOrdered++; continue; }
-            rotationsOrdered++;
-            nextRotation = now + 6f;
-            break;
-        }
+        OrderDefenders(active,a,bomb,now,false);
     }
 
 }

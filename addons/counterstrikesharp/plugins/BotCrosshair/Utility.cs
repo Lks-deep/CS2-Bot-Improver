@@ -25,7 +25,7 @@ public sealed partial class BotCrosshair
             assigned.Route.Grenade == 0) return false;
         int grenade = assigned.Route.Grenade;
         if (state.FlashStart > 0 && (danger || !state.OpeningWaiting || state.FlashThrown ||
-            now - state.FlashStart >= 2.05f || !grounded || speed > 65f))
+            now - state.FlashStart >= 3.1f || !grounded || speed > 65f))
         {
             FinishLongFlash(slot, state, pawn, bot);
             return false;
@@ -49,18 +49,24 @@ public sealed partial class BotCrosshair
             if (controller!.GetWeaponLock(slot) != BotControllerApi.LockTarget.None ||
                 !controller.SwitchBotWeapon(slot, grenade)) return false;
             assigned.UtilityAttempted = true;
+            state.UtilityEquippedAt = 0;
             state.UtilityWeapon = grenade;
             state.FlashStart = now;
             state.FlashThrown = false;
+            HoldThrowButtonsUp(slot,state);
             state.View = ReadView(pawn);
             state.Velocity = Vector2.Zero;
         }
-        if (controller!.BotActiveWeaponDef(slot) != grenade) return true;
+        if (controller!.BotActiveWeaponDef(slot) != grenade)
+        {
+            if (state.UtilityEquippedAt > 0) FinishLongFlash(slot, state, pawn, bot);
+            return true;
+        }
+        if (state.UtilityEquippedAt == 0) state.UtilityEquippedAt = now;
         state.View = state.View.Advance(aim, dt, true, ref state.Velocity);
         ApplyView(slot, state);
-        if (state.ViewToken > 0 && state.ActionButton <= 0 && now - state.FlashStart > 0.58f &&
-            state.View.OffsetTo(aim).Length() < 2.5f && ReadyForLongThrow(assigned.Team, grenade, landing))
-            state.ActionButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Attack, 160);
+        if (ReadyForLongThrow(assigned.Team, grenade, landing))
+            PressThrowWhenReady(slot, state, pawn, aim, now);
         return true;
     }
 
@@ -69,7 +75,11 @@ public sealed partial class BotCrosshair
         if (state.FlashStart == 0) return;
         StopView(slot, state, bot);
         StopActions(slot, state);
-        state.FlashStart = 0;
+        state.FlashStart = state.UtilityEquippedAt = 0;
+        state.InventoryAim = null;
+        state.ThrowReleased = false;
+        state.PinReadyAt = 0;
+        EndThrowButtons(slot,state);
         if (controller!.BotActiveWeaponDef(slot) != state.UtilityWeapon) return;
         int gun = FindGun(pawn);
         if (gun > 0) controller.SwitchBotWeapon(slot, gun);
