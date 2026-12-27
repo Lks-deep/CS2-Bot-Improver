@@ -21,12 +21,15 @@ public sealed partial class BotCrosshair
 
     private void PickWarmupActors()
     {
-        var bots = GameRoster.Players().Where(p => EligibleBot(p) && (winningTeam == 0 || p.TeamNum == winningTeam))
-            .OrderBy(_ => Random.Shared.Next()).Take(Random.Shared.Next(1, 3)).ToArray();
+        var roster = GameRoster.Players().ToArray();
+        var humanTeams = roster.Where(p => !p.IsBot && p.TeamNum is 2 or 3).Select(p => p.TeamNum).ToHashSet();
+        var bots = roster.Where(p => EligibleBot(p) && (winningTeam == 0 || p.TeamNum == winningTeam))
+            .OrderByDescending(p => humanTeams.Contains(p.TeamNum)).ThenBy(_ => Random.Shared.Next())
+            .Take(Random.Shared.Next(1,3)).ToArray();
         float start = Server.CurrentTime + 0.15f + Random.Shared.NextSingle() * 0.4f;
         foreach (var bot in bots)
         {
-            var habit = winningTeam == 0 ? (WarmupHabit)Random.Shared.Next(studio.Inspect ? 4 : 3) :
+            var habit = winningTeam == 0 && bot != bots[0] ? (WarmupHabit)Random.Shared.Next(studio.Inspect ? 4 : 3) :
                 (Random.Shared.Next(2) == 0 ? WarmupHabit.Crouch : WarmupHabit.Sway);
             warmupActors[bot.Slot] = (bot.PlayerPawn.Value!.EntityHandle.Raw, habit, start);
             start += 1.45f + Random.Shared.NextSingle() * 0.38f;
@@ -100,8 +103,9 @@ public sealed partial class BotCrosshair
                 state.InspectButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Inspect, 90);
             return;
         }
-        float sweep = MathF.Sin(elapsed / 1.3f * MathF.PI * (act.Habit == WarmupHabit.Sway ? 2 : 1));
+        float sweep = MathF.Sin(elapsed / 1.3f * MathF.PI * (winningTeam == 0 || act.Habit == WarmupHabit.Sway ? 2 : 1));
         state.View = new(state.ActionView.Pitch, Aim.Wrap(state.ActionView.Yaw + state.ActionYaw * sweep));
+        SetNativeView(bot,state.View);
         ApplyView(slot, state);
         if (act.Habit == WarmupHabit.Crouch && elapsed >= 0.38f && state.ActionButton == 0)
             state.ActionButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 230);
@@ -138,8 +142,7 @@ public sealed partial class BotCrosshair
         else feints++;
     }
 
-    private bool UpdateActions(int slot, State state, CCSPlayerPawn pawn, CCSBot bot, Vector3 eye, Vector3 movement,
-        float now, bool canTravel, bool danger, Route route, Func<Vector3, float> trace)
+    private bool UpdateActions(int slot, State state, CCSBot bot, float now, bool danger, Route route)
     {
         if (studio.Inspect && state.InspectAt > 0 && now >= state.InspectAt)
         {
@@ -182,37 +185,35 @@ public sealed partial class BotCrosshair
             SetNativeView(bot, state.View);
             return true;
         }
-        if (state.Action == Spin)
-        {
-            if (!state.SpinAirborne && pawn.AbsVelocity.Z > 60 && pawn.GroundEntity?.IsValid != true)
-            {
-                state.SpinAirborne = true;
-                spinAirborne++;
-            }
-            if (!studio.SpinJump || danger || route.Draw || now >= state.ActionEnd)
-            {
-                StopView(slot, state, bot);
-                StopActions(slot, state);
-                return false;
-            }
-            float phase = Math.Clamp((now - state.ActionStart) / (state.ActionEnd - state.ActionStart), 0f, 1f);
-            float angle = phase * MathF.PI * 2;
-            float sign = state.PeekSide;
-            state.View = new(state.ActionPitch, Aim.Wrap(state.ActionYaw + phase * 360f * sign));
-            // Keep the world-space movement aligned with the original route while turning.
-            controller!.UpdateUsercmdMovement(slot, state.MoveToken, MathF.Cos(angle), -MathF.Sin(angle) * sign);
-            ApplyView(slot, state);
-            return true;
-        }
-        if (!studio.SpinJump || danger || route.Draw || route.Hurry || !canTravel ||
-            state.KnifeToken <= 0 || now < state.NextAction || pawn.MoveType == MoveType_t.MOVETYPE_LADDER) return false;
-        if (movement.Length() < 130) return false;
-        Aim heading = Aim.Toward(movement);
-        if (MathF.Abs(Aim.Wrap(heading.Yaw - ReadView(pawn).Yaw)) > 20f) return false;
-        var along = Vector3.Normalize(movement);
-        if (trace(eye + along * 220f) < 0.999f || trace(eye + along * 96f + Vector3.UnitZ * 50f) < 0.999f) return false;
-        state.NextAction = now + 1.8f + Random.Shared.NextSingle();
-        if (Random.Shared.Next(100) >= studio.Value("SpinChance")) return false;
+        return false;
+    }
+
+    private bool ContinueContactSpin(int slot,State state,CCSPlayerPawn pawn,CCSBot bot,float now)
+    {
+        if (!state.SpinAirborne && pawn.AbsVelocity.Z > 60 && pawn.GroundEntity?.IsValid != true)
+        { state.SpinAirborne = true; spinAirborne++; }
+        if (!studio.SpinJump || now >= state.ActionEnd)
+        { StopView(slot,state,bot); StopActions(slot,state); return false; }
+        float phase=Math.Clamp((now-state.ActionStart)/(state.ActionEnd-state.ActionStart),0,1);
+        float angle=phase*MathF.PI*2;
+        state.View=new(state.ActionPitch,Aim.Wrap(state.ActionYaw+phase*360*state.PeekSide));
+        controller!.UpdateUsercmdMovement(slot,state.MoveToken,MathF.Cos(angle),-MathF.Sin(angle)*state.PeekSide);
+        ApplyView(slot,state);
+        return true;
+    }
+
+    private bool TryContactSpin(int slot,State state,CCSPlayerPawn pawn,Vector3 eye,Vector3 movement,Vector3 target,
+        CCSWeaponBase weapon,float now,Func<Vector3,float> trace)
+    {
+        if (!studio.SpinJump || (controller!.GetWeaponLock(slot) != LockTarget.None && state.KnifeToken <= 0) ||
+            weapon.VData?.GearSlot != gear_slot_t.GEAR_SLOT_KNIFE || FindGun(pawn)<=0 ||
+            movement.Length()<130 || pawn.GroundEntity?.IsValid!=true || now<state.NextAction ||
+            target.Length()>720 || Math.Abs(ReadView(pawn).OffsetTo(Aim.Toward(target)).Y)>55 ||
+            Random.Shared.Next(100)>=studio.Value("SpinChance")) return false;
+        var along=Vector3.Normalize(movement);
+        Aim heading=ReadView(pawn);
+        if (Math.Abs(Aim.Wrap(heading.Yaw-Aim.Toward(along).Yaw))>30 || trace(eye+along*120)<0.99f ||
+            trace(eye+along*76+Vector3.UnitZ*50)<0.99f) return false;
         state.MoveToken = controller!.StartUsercmdMovement(slot, 1f, 0f);
         if (state.MoveToken <= 0) return false;
         state.ActionButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Jump, 80);

@@ -4,7 +4,7 @@ param(
     [switch]$StageOnly,
     [switch]$ReuseStudio,
     [string]$StudioExe = 'CS2BotStudio.exe',
-    [string]$Notes = "真实持械投掷、沙二跟进与守包、分路回防、残局队聊与回合鼓励。"
+    [string]$Notes = "连续录制路线与准心学习、准备期视角、持刀遇敌旋转跳和原生闪光致盲。"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,6 +58,9 @@ $stream.Dispose()
 $nade = 'addons/counterstrikesharp/plugins/NadeSystem/NadeSystem.dll'
 & "$PSScriptRoot/BuildNades.ps1" -Metadata $metadata -Options $options -Output "$release/$nade"
 Copy-Item 'addons/counterstrikesharp/plugins/NadeSystem/LICENSE' "$release/NadeSystem-LICENSE.txt"
+$botState = 'addons/counterstrikesharp/plugins/BotState/BotState.dll'
+& "$PSScriptRoot/BuildState.ps1" -Metadata $metadata -Options $options -Output "$release/$botState"
+Copy-Item 'addons/counterstrikesharp/plugins/BotState/LICENSE' "$release/BotState-LICENSE.txt"
 $files = @($api, 'addons/BotController/bin/win64/BotController.dll', 'addons/BotController/gamedata.json',
     'addons/counterstrikesharp/plugins/BotControllerImpl/BotControllerImpl.dll')
 foreach ($file in $files) {
@@ -66,7 +69,7 @@ foreach ($file in $files) {
 }
 $original = @{}
 $hashes = @{}
-foreach ($file in $files + $plugin + $randomizer + $nade) {
+foreach ($file in $files + $plugin + $randomizer + $nade + $botState) {
     $hashes[$file] = (Get-FileHash "$release/$file").Hash
     $original[$file] = if ($file -eq $plugin) { $null } else { (Get-FileHash "$Game/$file").Hash }
 }

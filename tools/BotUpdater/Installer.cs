@@ -32,6 +32,9 @@ namespace BotUpdater
         private static readonly HashSet<string> UtilityFiles = new HashSet<string>(StudioFiles) {
             "addons/counterstrikesharp/plugins/NadeSystem/NadeSystem.dll"
         };
+        private static readonly HashSet<string> LearningFiles = new HashSet<string>(UtilityFiles) {
+            "addons/counterstrikesharp/plugins/BotState/BotState.dll"
+        };
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
         private readonly string root;
         private readonly string game;
@@ -57,7 +60,7 @@ namespace BotUpdater
         {
             var release = Json.Deserialize<Release>(File.ReadAllText(path));
             release.Directory = Path.GetDirectoryName(path);
-            if (release.Files == null || (!Allowed.SetEquals(release.Files.Keys) && !StudioFiles.SetEquals(release.Files.Keys) && !UtilityFiles.SetEquals(release.Files.Keys)) ||
+            if (release.Files == null || (!Allowed.SetEquals(release.Files.Keys) && !StudioFiles.SetEquals(release.Files.Keys) && !UtilityFiles.SetEquals(release.Files.Keys) && !LearningFiles.SetEquals(release.Files.Keys)) ||
                 release.Original == null || !new HashSet<string>(release.Files.Keys).SetEquals(release.Original.Keys))
                 throw new InvalidDataException("更新包文件列表不完整。");
             return release;

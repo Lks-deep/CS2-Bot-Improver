@@ -43,8 +43,38 @@ internal static class HabitChecks
                 HabitRecording.Match(sights,17,new(10,0,0),0,new(0,0)) == null, "Preaim respects the recorded gun");
             Check(HabitRecording.Match(sights,7,new(10,0,150),0,new(0,0)) == null &&
                 HabitRecording.Match(sights,7,new(10,0,0),180,new(0,0)) == null, "Preaim rejects other floors and reversed approaches");
+            CheckRoutes(folder);
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    private static void CheckRoutes(string folder)
+    {
+        var rows = new List<string> { "seconds,x,y,z,pitch,yaw,speed,buttons,mouseDx,mouseDy,mousePresent,weapon,forward,left" };
+        for (int i = 0; i < 160; i++)
+        {
+            int step = Math.Max(0, i - 40);
+            int x = 3 * step;
+            int buttons = i == 54 ? 2 : i is >= 62 and <= 68 ? 4 : 0;
+            float yaw = i > 110 ? (i - 110) * 13 : 8;
+            if (i == 110) buttons = 2;
+            string input = i < 40 ? "0.000,0.000" : "0.900,0.100";
+            rows.Add(FormattableString.Invariant($"{i/64f:F5},{x},24,90,-3,{yaw},{(i < 40 ? 0 : 192)},{buttons},0,0,0,9001,{input}"));
+        }
+        File.WriteAllLines(Path.Combine(folder,"de_dust2_fixture.csv"),rows);
+        var routes = RecordedRoutes.Load(folder,"de_dust2");
+        var pos = new System.Numerics.Vector3(10,24,90);
+        var goal = pos + new System.Numerics.Vector3(300,0,0);
+        var view = new Aim(-3,8);
+        var entry = routes.Match(pos,goal,42,view);
+        Check(entry.HasValue && entry.Value.Run.Frames[0].Time >= 39/64f, "Knife recording skips the standing lead-in");
+        var frames = entry!.Value.Run.Frames;
+        Check(frames.Any(f => f.Buttons == 2) && frames.Any(f => f.Buttons == 4 && f.Left > 0 && f.View == view),
+            "Learned route retains jump, crouch, strafe and pitch");
+        Check(!frames.Any(f => f.Time >= 110/64f), "Learned box jump survives while a spinning jump is excluded");
+        Check(routes.Match(pos,2*pos-goal,59,view) == null && routes.Match(pos with { Z = 180 },goal,42,view) == null &&
+            routes.Match(pos,goal,7,view) == null && RecordedRoutes.Load(folder,"de_nuke").Count == 0,
+            "Recorded routes reject another direction, floor, weapon or map");
     }
 
     private static void Check(bool passed, string label)

@@ -38,7 +38,7 @@ namespace BotUpdater
         private readonly ComboBox agentT = Combo(), agentCT = Combo();
         private readonly CheckBox gift = new CheckBox { Text = "允许队友发刀" }, warmup = new CheckBox { Text = "开局切刀、切枪与蹲起" },
             inspect = new CheckBox { Text = "刀具检视" }, peeks = new CheckBox { Text = "小身位试探 / 大拉 / 蹲拉" },
-            spin = new CheckBox { Text = "安全路段旋转跳" }, run = new CheckBox { Text = "跑刀赶路" };
+            spin = new CheckBox { Text = "持刀迎面遇敌时旋转跳" }, run = new CheckBox { Text = "跑刀赶路" };
         private const string PlayerLabel = "玩家（本机房主）";
         private readonly CheckBox playerSkins = new CheckBox { Text = "启用本机玩家外观（未指定物品随机）" };
         private readonly ListBox weaponList = new ListBox();

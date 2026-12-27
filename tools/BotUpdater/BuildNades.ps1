@@ -15,6 +15,9 @@ function Cut-Between($s, $start, $end) {
 $trees = @(foreach ($file in Get-ChildItem $source -Filter '*.cs') {
     $s = [IO.File]::ReadAllText($file.FullName).Replace("`r`n", "`n")
     switch ($file.Name) {
+        'NadeSystemPlugin.Lifecycle.cs' {
+            $s = Replace-Once $s 'RegisterEventHandler<EventPlayerBlind>(OnPlayerBlind);' '// Keep the engine blind event and visual duration.'
+        }
         'NadeSystem.cs' {
             $s = Replace-Once $s '"1.2.3"' '"1.2.3-studio.1"'
             $s = Cut-Between $s '    // CSmokeGrenadeProjectile::Create(' "`n}"

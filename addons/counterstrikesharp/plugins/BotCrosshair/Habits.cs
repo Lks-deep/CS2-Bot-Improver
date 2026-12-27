@@ -1,6 +1,4 @@
 using System.Threading.Tasks;
-using System.IO.Compression;
-using System.Text.Json;
 using BotControllerApi;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
@@ -17,9 +15,6 @@ public sealed partial class BotCrosshair
     private string captureMap = "";
     private float captureInterval, retryCapture;
     private Task? writing;
-    private Task<RecordingClip?>? loading;
-    private uint requestedHost, requestedPawn;
-    private int requestedSlot;
     private Dictionary<int, WeaponHabit> learned = new();
     private List<HabitRecording.Sight> sights = new();
     private readonly List<(int Gun,float Speed)> shots = new();
@@ -38,7 +33,7 @@ public sealed partial class BotCrosshair
             if (mode == "off") { captureOverride = false; FinishCapture(); }
             cmd.ReplyToCommand($"学习录制 {(captureOverride ?? studio.RecordHabits ? "已开启" : "已关闭")}，{(captureSlot >= 0 ? "正在录制" : "等待存活的正式回合")}。");
         });
-        AddCommand("css_habit_replay", "Replay saved practice movement on a teammate", ReplayHabit);
+        AddCommand("css_habit_replay", "Show how to enable recorded route learning", ReplayHabit);
         RegisterEventHandler<EventWeaponFire>((ev, _) =>
         {
             if (captureSlot >= 0 && ev.Userid is { IsValid: true } p && p.Slot == captureSlot &&
@@ -73,30 +68,11 @@ public sealed partial class BotCrosshair
 
     private void UpdateCapture()
     {
-        if (loading is { IsCompleted: true } job)
-        {
-            loading = null;
-            var host = Utilities.GetPlayerFromSlot(0);
-            var buddy = Utilities.GetPlayerFromSlot(requestedSlot);
-            if (job.IsFaulted) Logger.LogWarning(job.Exception,"Practice playback failed");
-            if (Host(host) && host!.EntityHandle.Raw == requestedHost)
-            {
-                bool started = false;
-                if (job.IsCompletedSuccessfully && job.Result is { } clip && controller != null &&
-                    buddy != null && EligibleBot(buddy) && buddy.TeamNum == host.TeamNum &&
-                    buddy.PlayerPawn.Value is { } replayPawn && replayPawn.EntityHandle.Raw == requestedPawn &&
-                    !controller.IsReplaying(buddy.Slot) && !controller.IsRecording(buddy.Slot) && !controller.IsLocked(buddy.Slot,LockKind.All))
-                {
-                    Release(buddy.Slot);
-                    started = controller.SetReplayPawn(buddy.Slot,replayPawn.Handle) && controller.LoadReplay(buddy.Slot,clip) && controller.StartReplay(buddy.Slot);
-                }
-                host.PrintToChat(started ? $"[Studio] 正在回放，观战 {buddy!.PlayerName}。" : "[Studio] 回放未能启动，检查片段和队友状态。");
-            }
-        }
+        PollRoutes();
         if (writing is { IsCompleted: true })
         {
             if (writing.IsFaulted) Logger.LogError(writing.Exception, "Unable to save practice recording");
-            else ReadHabits();
+            else { ReadHabits(); if (studio.ApplyHabits) LoadRoutes(); }
             writing = null;
         }
         if (!localPractice || controller == null) return;
@@ -139,30 +115,6 @@ public sealed partial class BotCrosshair
 
     private void ReplayHabit(CCSPlayerController? host, CommandInfo info)
     {
-        if (!Host(host) || controller == null) return;
-        if (!Directory.Exists(HabitFolder)) { info.ReplyToCommand("尚无本机录制。"); return; }
-        if (loading != null) { info.ReplyToCommand("正在读取上一段回放。"); return; }
-        string prefix = SafeMap(Server.MapName) + "_";
-        string name = info.ArgCount >= 2 ? info.GetArg(1) : "";
-        if (name == "") name = Path.GetFileNameWithoutExtension(Directory.EnumerateFiles(HabitFolder, prefix + "*.br").OrderDescending().FirstOrDefault()) ?? "";
-        if (!name.StartsWith(prefix, StringComparison.Ordinal) || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')))
-        { info.ReplyToCommand("请选择本地图已经保存的片段。"); return; }
-        var buddy = BotStudio.GameRoster.Players().FirstOrDefault(p => EligibleBot(p) && p.TeamNum == host!.TeamNum &&
-            !controller.IsReplaying(p.Slot) && !controller.IsRecording(p.Slot) && !controller.IsLocked(p.Slot,LockKind.All));
-        if (buddy == null) { info.ReplyToCommand("需要一名存活且空闲的同队人机。"); return; }
-        requestedHost = host!.EntityHandle.Raw;
-        requestedPawn = buddy.PlayerPawn.Value!.EntityHandle.Raw;
-        requestedSlot = buddy.Slot;
-        string path = Path.Combine(HabitFolder, name + ".br");
-        loading = Task.Run(() =>
-        {
-            using var file = File.OpenRead(path);
-            using var compressed = new BrotliStream(file, CompressionMode.Decompress);
-            var clip = JsonSerializer.Deserialize<RecordingClip>(compressed, HabitRecording.Json);
-            if (clip == null || clip.Ticks.Length is < 1 or > 4096 || clip.Commands.Length != clip.Ticks.Length)
-                throw new InvalidDataException();
-            return (RecordingClip?)clip;
-        });
-        info.ReplyToCommand($"正在读取 {name}，准备观战 {buddy.PlayerName}。");
+        if (Host(host)) info.ReplyToCommand("学习已改为自动跟随实录路线。请在 Studio 勾选「人机学习我的路线和准心」并保存，下一回合生效。");
     }
 }

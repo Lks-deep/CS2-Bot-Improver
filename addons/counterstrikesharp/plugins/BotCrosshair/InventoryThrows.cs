@@ -32,6 +32,7 @@ public sealed partial class BotCrosshair
         if (!owned && (!canBuy || inventory.MyWeapons.Count(h => h.Value is { IsValid: true } w &&
             new CCSWeaponBase(w.Handle).VData?.GearSlot == gear_slot_t.GEAR_SLOT_GRENADES) >= 4 ||
             player.GiveNamedItem<CCSWeaponBase>("weapon_" + item) is not { IsValid: true })) return 0;
+        LeaveRoute(slot,s);
         UnlockKnife(slot,s);
         StopView(slot,s,bot);
         StopActions(slot,s);

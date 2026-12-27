@@ -44,7 +44,7 @@ namespace BotStudio
             new TuningParameter("EcoBRush", Tactics, "经济局 Rush B 权重", "%", 0, 100, 65, 1, "低经济 T 队伍选 Rush B 的相对权重。仍考虑人数和上一轮战术。"),
             new TuningParameter("ShoulderChance", Tactics, "AD 支架概率", "%", 0, 100, 50, 1, "站定在验证过的角度时，做一次横移探身和收回的概率。"),
             new TuningParameter("ShoulderSpeed", Tactics, "AD 横移幅度", "%", 12, 60, 31, 1, "控制横移指令幅度。横移前仍须检查两边空间。"),
-            new TuningParameter("SpinChance", Tactics, "旋转跳概率", "%", 0, 100, 20, 1, "安全持刀转场中，满足条件后尝试旋转跳的概率。"),
+            new TuningParameter("SpinChance", Tactics, "旋转跳概率", "%", 0, 100, 20, 1, "持刀跑动时首次迎面看到近敌，且有枪可切时的旋转跳概率。"),
             new TuningParameter("QuietClutch", Tactics, "残局静步", "", 0, 1, 1, 1, "孤身摸点时倾向静步，有紧急目标或听到同伴大脚步时让出。"),
             new TuningParameter("FriendlySteps", Tactics, "跟随队友脚步", "", 0, 1, 1, 1, "听到附近同队快跑的实际脚步事件后，短暂切回跑步。"),
             new TuningParameter("UtilityMode", Tactics, "原版道具频率", "", 0, 4, 2, 1, "调整原版 NadeSystem 的投掷频率。"),

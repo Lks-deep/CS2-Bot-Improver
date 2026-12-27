@@ -14,7 +14,7 @@ namespace BotUpdater
     {
         private readonly string folder, settingsPath;
         private readonly ComboBox clips = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        private readonly CheckBox record = new CheckBox { Text = "自动录制本机房主" }, apply = new CheckBox { Text = "人机使用我的持枪习惯" };
+        private readonly CheckBox record = new CheckBox { Text = "自动录制本机房主" }, apply = new CheckBox { Text = "人机学习我的路线和准心" };
         private readonly TrackBar timeline = new TrackBar { TickStyle = TickStyle.None };
         private readonly Panel plot = new StudioCard();
         private readonly Label detail = StudioTheme.Label("",10);
@@ -55,9 +55,7 @@ namespace BotUpdater
                 } catch(Exception ex) { MessageBox.Show(this,ex.Message); }
             });
             StudioTheme.Put(this,clips,20,65,482,32); AddButton("刷新片段",514,62,110,Reload);
-            AddButton("复制回放命令",638,62,160,delegate {
-                if(clips.SelectedItem != null) { Clipboard.SetText("css_habit_replay " + clips.SelectedItem); detail.Text = "已复制，粘贴到同地图本机房的开发者控制台。"; }
-            });
+            StudioTheme.Put(this,StudioTheme.Label("同地图自动学习",10),638,62,160,34);
             string[] names = {"W","A","S","D","蹲","跳","静步","开火"};
             AddButton("下一个急停",635,115,161,delegate {
                 int at=stops.FindIndex(i=>i>timeline.Value);
