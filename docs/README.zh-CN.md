@@ -1,6 +1,10 @@
 <div align="center">
 
-# CS2-Bot-Improver
+# CS2 Bot Studio 2.0
+
+**Lks-deep 基于 ed0ard 的 CS2-Bot-Improver 维护的 Windows 人机自定义版本**
+
+[Studio 使用及构建说明](../tools/BotUpdater/README.md)。下文保留上游项目的介绍。
 
 [![最新版本](https://img.shields.io/github/v/release/ed0ard/CS2-Bot-Improver?display_name=tag&sort=semver)](https://github.com/ed0ard/CS2-Bot-Improver/releases/latest)
 [![累计下载](https://img.shields.io/github/downloads/ed0ard/CS2-Bot-Improver/total)](https://github.com/ed0ard/CS2-Bot-Improver/releases)

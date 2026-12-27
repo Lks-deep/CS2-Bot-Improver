@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory)] [string]$Game,
     [string]$Controller = 'build/controller/unpacked',
     [switch]$StageOnly,
-    [string]$Notes = "Dust II 跑刀赶路，接近交汇点或发现敌情时切枪。根据路线和队友目击选择预瞄位置，回防时减少无关停顿。`n`n控制台输入 bot_crosshair 查看切刀、切枪和回防计数。"
+    [string]$Notes = "CS2 Bot Studio 2.0 全局饰品、职业档案、准星分享码、队友发刀与开局动作。`n`n用 CS2BotStudio.exe 设置和启动。"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,6 +14,7 @@ $release = "$app/releases/$version"
 $css = "$Game/addons/counterstrikesharp"
 $api = 'addons/counterstrikesharp/shared/BotControllerApi/BotControllerApi.dll'
 $plugin = 'addons/counterstrikesharp/plugins/BotCrosshair/BotCrosshair.dll'
+$randomizer = 'addons/counterstrikesharp/plugins/BotRandomizer/BotRandomizer.dll'
 if (Test-Path "$release/release.json") { throw "已发布 $version，请先增加版本号。" }
 if (!(Select-String -Path "$source/BotCrosshair.cs" -SimpleMatch "ModuleVersion => `"$version`"")) {
     throw '插件和项目的版本号不同。'
@@ -30,11 +31,13 @@ $refs += @("$css/api/CounterStrikeSharp.API.dll", "$css/api/Microsoft.Extensions
 $metadata = [Microsoft.CodeAnalysis.MetadataReference[]]@($refs | ForEach-Object {
     [Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile($_)
 })
-$globals = "global using System; global using System.Linq; global using System.Collections.Generic; [assembly: System.Reflection.AssemblyVersion(`"$version.0`")]"
+$globals = "global using System; global using System.Linq; global using System.Collections.Generic; global using System.IO; [assembly: System.Reflection.AssemblyVersion(`"$version.0`")]"
 $trees = @([Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($globals))
 $trees += @(Get-ChildItem $source -Filter '*.cs' | ForEach-Object {
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_.FullName), $null, $_.FullName)
 })
+$shared = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText((Get-Content 'tools/BotUpdater/StudioSettings.cs' -Raw))
+$trees += $shared
 $options = [Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new([Microsoft.CodeAnalysis.OutputKind]::DynamicallyLinkedLibrary).
     WithOptimizationLevel([Microsoft.CodeAnalysis.OptimizationLevel]::Release).
     WithNullableContextOptions([Microsoft.CodeAnalysis.NullableContextOptions]::Enable)
@@ -47,6 +50,7 @@ if (!$result.Success) { throw '插件编译失败。' }
 New-Item -ItemType Directory -Path (Split-Path "$release/$plugin") -Force | Out-Null
 [IO.File]::WriteAllBytes((Join-Path $PWD "$release/$plugin"), $stream.ToArray())
 $stream.Dispose()
+& "$PSScriptRoot/BuildRandomizer.ps1" -Metadata $metadata -Options $options -Shared $shared -Output "$release/$randomizer"
 
 $files = @($api, 'addons/BotController/bin/win64/BotController.dll', 'addons/BotController/gamedata.json',
     'addons/counterstrikesharp/plugins/BotControllerImpl/BotControllerImpl.dll')
@@ -56,7 +60,7 @@ foreach ($file in $files) {
 }
 $original = @{}
 $hashes = @{}
-foreach ($file in $files + $plugin) {
+foreach ($file in $files + $plugin + $randomizer) {
     $hashes[$file] = (Get-FileHash "$release/$file").Hash
     $original[$file] = if ($file -eq $plugin) { $null } else { (Get-FileHash "$Game/$file").Hash }
 }
@@ -64,16 +68,14 @@ $previous = Get-ChildItem "$app/releases" -Directory | Where-Object {
     Test-Path (Join-Path $_.FullName 'release.json')
 } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 if ($previous) {
-    $original = (Get-Content (Join-Path $previous.FullName 'release.json') -Raw | ConvertFrom-Json).Original
+    $prior = (Get-Content (Join-Path $previous.FullName 'release.json') -Raw | ConvertFrom-Json -AsHashtable).Original
+    foreach ($file in $prior.Keys) { $original[$file] = $prior[$file] }
 }
-# A running updater can consume a new release without replacing its executable.
-$exe = Get-Item "$app/CS2BotUpdater.exe" -ErrorAction SilentlyContinue
-$ui = Get-ChildItem 'tools/BotUpdater' -Filter '*.cs' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (!$exe -or $ui.LastWriteTime -gt $exe.LastWriteTime) {
-    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ /codepage:65001 /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:outputs\CS2BotUpdater\CS2BotUpdater.exe tools\BotUpdater\Installer.cs tools\BotUpdater\Program.cs
-    if ($LASTEXITCODE) { throw '更新器编译失败。' }
-}
+& "$PSScriptRoot/BuildStudio.ps1" -App $app
+node "$PSScriptRoot/catalog-labels.cjs" $Game "$app/catalog-labels.json"
+if ($LASTEXITCODE) { throw '饰品名称目录生成失败。' }
 Copy-Item 'addons/BotController/LICENSE.AGPL3' "$release/BotController-LICENSE.txt"
+Copy-Item 'addons/counterstrikesharp/plugins/BotRandomizer/LICENSE' "$release/BotRandomizer-LICENSE.txt"
 $manifest = @{ Version = $version; Notes = $Notes; Files = $hashes; Original = $original } | ConvertTo-Json
 Set-Content "$release/release.tmp" $manifest -Encoding utf8
 if (!$StageOnly) { Rename-Item "$release/release.tmp" 'release.json' }

@@ -1,6 +1,10 @@
 <div align="center">
 
-# CS2-Bot-Improver
+# CS2 Bot Studio 2.0
+
+**Lks-deep's Windows bot customization project, based on ed0ard's CS2-Bot-Improver**
+
+The Studio extension adds configurable bot loadouts and pro-player profiles, crosshair share codes, teammate knife requests and human-like movement. The original project and its authors are credited below. See [Studio usage and build guide](tools/BotUpdater/README.md).
 
 [![Latest release](https://img.shields.io/github/v/release/ed0ard/CS2-Bot-Improver?display_name=tag&sort=semver)](https://github.com/ed0ard/CS2-Bot-Improver/releases/latest)
 [![Release downloads](https://img.shields.io/github/downloads/ed0ard/CS2-Bot-Improver/total)](https://github.com/ed0ard/CS2-Bot-Improver/releases)
@@ -22,7 +26,7 @@ CS2-Bot-Improver enhances Counter-Strike 2 bots for offline matches and private 
 
 </details>
 
-## **Your stars⭐ are my motivation to keep updating**
+## Upstream CS2-Bot-Improver
 
 ## Features
 

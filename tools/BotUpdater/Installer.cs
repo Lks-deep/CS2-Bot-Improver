@@ -20,6 +20,7 @@ namespace BotUpdater
     {
         private const string Plugin = "addons/counterstrikesharp/plugins/BotCrosshair/BotCrosshair.dll";
         private const string Marker = "addons/counterstrikesharp/data/BotCrosshair/installed.json";
+        private const string Randomizer = "addons/counterstrikesharp/plugins/BotRandomizer/BotRandomizer.dll";
         private static readonly HashSet<string> Allowed = new HashSet<string> {
             Plugin,
             "addons/BotController/bin/win64/BotController.dll",
@@ -27,6 +28,7 @@ namespace BotUpdater
             "addons/counterstrikesharp/shared/BotControllerApi/BotControllerApi.dll",
             "addons/counterstrikesharp/plugins/BotControllerImpl/BotControllerImpl.dll"
         };
+        private static readonly HashSet<string> StudioFiles = new HashSet<string>(Allowed) { Randomizer };
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
         private readonly string root;
         private readonly string game;
@@ -52,7 +54,8 @@ namespace BotUpdater
         {
             var release = Json.Deserialize<Release>(File.ReadAllText(path));
             release.Directory = Path.GetDirectoryName(path);
-            if (release.Files == null || !Allowed.SetEquals(release.Files.Keys))
+            if (release.Files == null || (!Allowed.SetEquals(release.Files.Keys) && !StudioFiles.SetEquals(release.Files.Keys)) ||
+                release.Original == null || !new HashSet<string>(release.Files.Keys).SetEquals(release.Original.Keys))
                 throw new InvalidDataException("更新包文件列表不完整。");
             return release;
         }
@@ -113,8 +116,6 @@ namespace BotUpdater
             if (current != null) Verify(game, current.Files);
             else
             {
-                if (next.Original == null || !Allowed.SetEquals(next.Original.Keys))
-                    throw new InvalidDataException("缺少原版校验信息。");
                 Verify(game, next.Original);
                 if (Directory.Exists(Backup))
                 {
@@ -130,6 +131,20 @@ namespace BotUpdater
                     Copy(Path.Combine(next.Directory, "release.json"), Path.Combine(stage, "release.json"));
                     Directory.Move(stage, Backup);
                 }
+            }
+            if (current != null && next.Files.Keys.Any(key => !current.Files.ContainsKey(key)))
+            {
+                var newOriginal = next.Original.Where(p => !current.Files.ContainsKey(p.Key))
+                    .ToDictionary(p => p.Key, p => p.Value);
+                Verify(game, newOriginal);
+                var backup = Read(Path.Combine(Backup, "release.json"));
+                Verify(Backup, backup.Original);
+                foreach (var file in newOriginal.Where(p => p.Value != null))
+                    Copy(Path.Combine(game, file.Key), Path.Combine(Backup, file.Key));
+                Verify(Backup, next.Original);
+                Copy(Path.Combine(next.Directory, "release.json"), Path.Combine(Backup, "release.json"));
+                Apply(next.Directory, next.Files, Path.Combine(next.Directory, "release.json"));
+                return;
             }
             Apply(next.Directory, next.Files, Path.Combine(next.Directory, "release.json"));
         }

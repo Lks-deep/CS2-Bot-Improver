@@ -1,5 +1,6 @@
 using System.Numerics;
 using BotControllerApi;
+using BotStudio;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes;
@@ -12,10 +13,10 @@ using Vector = CounterStrikeSharp.API.Modules.Utils.Vector;
 namespace BotCrosshair;
 
 [MinimumApiVersion(381)]
-public sealed class BotCrosshair : BasePlugin
+public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "0.3.0";
+    public override string ModuleVersion => "2.0.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -39,6 +40,18 @@ public sealed class BotCrosshair : BasePlugin
         public Vector3? Corner;
         public int LastTick;
         public bool Rotating;
+        public float InspectAt;
+        public float NextAction;
+        public float ActionStart;
+        public float ActionEnd;
+        public float ActionYaw;
+        public float ActionPitch;
+        public int Action;
+        public int WarmupStep;
+        public long MoveToken;
+        public long ActionButton;
+        public float PeekSide;
+        public Aim ActionView;
     }
 
     private readonly Dictionary<int, State> states = new();
@@ -76,11 +89,14 @@ public sealed class BotCrosshair : BasePlugin
         RegisterEventHandler<EventRoundStart>((_, _) =>
         {
             Clear();
+            ReadSettings();
+            freezeStart = Server.CurrentTime;
             frozen = true;
             return HookResult.Continue;
         });
         RegisterEventHandler<EventRoundFreezeEnd>((_, _) =>
         {
+            Clear();
             frozen = false;
             openingUntil = Server.CurrentTime + 2.5f;
             return HookResult.Continue;
@@ -88,6 +104,7 @@ public sealed class BotCrosshair : BasePlugin
         RegisterEventHandler<EventRoundEnd>((_, _) =>
         {
             Clear();
+            freezeStart = 0;
             frozen = true;
             return HookResult.Continue;
         });
@@ -110,6 +127,7 @@ public sealed class BotCrosshair : BasePlugin
     private void BeginMap(string name)
     {
         dust2 = string.Equals(name, "de_dust2", StringComparison.OrdinalIgnoreCase);
+        ReadSettings();
         mapReady = true;
         frozen = false;
         nextApiCheck = 0;
@@ -149,7 +167,8 @@ public sealed class BotCrosshair : BasePlugin
         int active = states.Values.Count(s => s.ViewToken > 0);
         info.ReplyToCommand($"[BotCrosshair] v{ModuleVersion} {(enabled ? "ON" : "OFF")} " +
             $"API={controller?.ApiVersion ?? 0} active={active} contacts={contacts} corners={corners} walks={walks} " +
-            $"knives={knives} draws={draws} rotations={rotations} failures={failures}");
+            $"knives={knives} draws={draws} rotations={rotations} failures={failures} " +
+            $"warmups={warmups} feints={feints} wide_peeks={widePeeks} spin_jumps={spinJumps}");
     }
 
     private void Clear()
@@ -162,6 +181,7 @@ public sealed class BotCrosshair : BasePlugin
     private void Release(int slot)
     {
         if (!states.Remove(slot, out State? state) || controller == null) return;
+        StopActions(slot, state);
         if (state.KnifeToken > 0) controller.ReleaseLock(slot, state.KnifeToken);
         if (state.WalkToken > 0) controller.CancelUsercmdInjection(slot, state.WalkToken);
         if (state.FireBlock > 0) controller.CancelUsercmdSuppression(slot, state.FireBlock);
@@ -170,7 +190,7 @@ public sealed class BotCrosshair : BasePlugin
 
     private void Tick()
     {
-        if (!mapReady || !enabled || frozen) return;
+        if (!mapReady || !enabled || (frozen && !studio.Warmup)) return;
         if (controller == null && Server.CurrentTime >= nextApiCheck) Connect();
         if (controller == null) return;
         int max = NativeAPI.GetMaxClients();
@@ -208,7 +228,11 @@ public sealed class BotCrosshair : BasePlugin
             }
             try
             {
-                Update(slot, state, pawn, bot, origin, new CCSWeaponBase(weapon.Handle));
+                if (frozen)
+                {
+                    if (freezeStart > 0) Warmup(slot, state, pawn, bot, new CCSWeaponBase(weapon.Handle));
+                }
+                else Update(slot, state, pawn, bot, origin, new CCSWeaponBase(weapon.Handle));
             }
             catch (Exception ex)
             {
@@ -253,6 +277,7 @@ public sealed class BotCrosshair : BasePlugin
             }
             if (visible)
             {
+                StopActions(slot, state);
                 reports.Observe(pawn.TeamNum, enemy.Handle, Position(target), now);
                 state.DangerUntil = now + 3f;
                 Draw(slot, state, pawn, weapon, now);
@@ -268,7 +293,7 @@ public sealed class BotCrosshair : BasePlugin
             state.Velocity = Vector2.Zero;
         }
         SetFireBlock(slot, state, false);
-        StopView(slot, state, bot);
+        if (state.Action != Spin) StopView(slot, state, bot);
         bool localDanger = bot.IsEnemyVisible || bot.IsAttacking || bot.IsAimingAtEnemy ||
             Recent(bot.AttackedTimestamp, now, 2f) || Recent(bot.LastSawEnemyTimestamp, now, 2f);
         Vector3? noise = null;
@@ -291,14 +316,18 @@ public sealed class BotCrosshair : BasePlugin
         bool canTravel = running && grounded && !bot.IsStuck && !bot.IsOpeningDoor &&
             !weapon.InReload && !pawn.IsScoped && !bot.IsCrouching;
         bool danger = localDanger || now < state.DangerUntil || nearby.HasValue;
-        bool mustDraw = route.Draw || danger || !running || bot.IsStuck;
+        bool starting = now < openingUntil - 1.5f;
+        bool mustDraw = !studio.RunWithKnife || route.Draw || danger || (!running && !starting) || bot.IsStuck;
         if (mustDraw) Draw(slot, state, pawn, weapon, now);
-        else if (canTravel) EquipKnife(slot, state, pawn, now);
+        else if (canTravel || (starting && grounded && !weapon.InReload && !pawn.IsScoped))
+            EquipKnife(slot, state, pawn, now);
         else if (state.KnifeToken > 0 && (bot.IsOpeningDoor || weapon.InReload)) UnlockKnife(slot, state);
 
         // A smoke cloud alone is not evidence of an enemy. Only check a specific
         // opening when it is on the current route or there was a local report.
         Vector3? focus = noise ?? nearby ?? route.Focus;
+        if (UpdateActions(slot, state, pawn, bot, eye, movement, now, canTravel, danger, route, TraceTo))
+            return;
         bool canCheck = canTravel && !bot.IsEnemyVisible && !bot.IsAttacking && !rotate && focus.HasValue &&
             Routes.Ahead(pos, movement, focus.Value, 900) && !BlockedBySmoke(eye, focus.Value);
         if (!canCheck || now >= state.CornerUntil) state.Corner = null;
@@ -314,6 +343,8 @@ public sealed class BotCrosshair : BasePlugin
                 state.CornerUntil = now + 0.8f;
                 state.NextScan = state.CornerUntil + 0.18f;
                 corners++;
+                if (studio.Peeks && !route.Hurry && route.Draw && !danger && !bot.EyeAnglesUnderPathFinderControl)
+                    StartPeek(slot, state, eye, edge, movement, now, TraceTo);
                 if (!route.Hurry && danger && weapon.VData?.GearSlot != gear_slot_t.GEAR_SLOT_KNIFE)
                 {
                     state.WalkToken = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Speed, 650);
@@ -399,7 +430,12 @@ public sealed class BotCrosshair : BasePlugin
         // The upstream gun re-equip timer runs every second. Use an owned slot
         // token to keep it from repeatedly interrupting a safe knife run.
         state.KnifeToken = controller.AcquireLock(slot, LockTarget.Slot3);
-        if (state.KnifeToken > 0) knives++;
+        if (state.KnifeToken > 0)
+        {
+            knives++;
+            if (studio.Inspect && Random.Shared.Next(3) == 0)
+                state.InspectAt = now + 0.45f;
+        }
         else failures++;
     }
 
@@ -412,6 +448,7 @@ public sealed class BotCrosshair : BasePlugin
 
     private void Draw(int slot, State state, CCSPlayerPawn pawn, CCSWeaponBase weapon, float now)
     {
+        state.InspectAt = 0;
         if (state.KnifeToken > 0)
         {
             UnlockKnife(slot, state);

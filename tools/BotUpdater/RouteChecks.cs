@@ -43,6 +43,10 @@ internal static class RouteChecks
         Expect(!Routes.SmokeBlocks(new(0, 0, 62), new(500, 0, 62), new(220, 260, 0)), "Unrelated smoke");
         Expect(!Routes.Ahead(Vector3.Zero, east, new(-200, 0, 0), 500), "Ignore doors behind the bot");
         Expect(!Routes.Ahead(Vector3.Zero, east, new(200, 0, 220), 500), "Ignore unrelated floors");
+        Expect(!Routes.Decide(false, 2, new(10, 20, 0), east, new(1500, 20, 0), null, 0).Draw,
+            "Other maps: sustained travel toward a distant native goal");
+        Expect(Routes.Decide(false, 2, new(10, 20, 0), east, new(250, 20, 0), null, 0).Draw,
+            "Other maps: draw as the destination approaches");
         var edge = Corners.Find(new(0, 0, 62), 0, p => p.Y / p.X < 0.2f ? 160f / p.X : 1f);
         Expect(edge.HasValue && Math.Abs(edge.Value.Y - 32) < 2, "Refine the expected wall edge");
         var unrelated = Corners.Find(new(0, 0, 62), 0, p => p.Y / p.X < 0.85f ? 160f / p.X : 1f);

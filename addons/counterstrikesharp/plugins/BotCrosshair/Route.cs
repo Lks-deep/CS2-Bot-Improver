@@ -34,6 +34,9 @@ internal static class Routes
                 return new(true, false, point);
             if (approach is { } ahead && Ahead(pos, velocity, ahead, 750))
                 return new(false, false, ahead);
+            if (goal.LengthSquared() > 1 && velocity.LengthSquared() > 85 * 85 &&
+                Vector3.Distance(pos, goal) > 800 && Ahead(pos, velocity, goal, 4000))
+                return Route.Travel;
             return opening ? Route.Travel : Route.Ready;
         }
         bool ct = team == 3;

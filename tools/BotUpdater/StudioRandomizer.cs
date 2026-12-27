@@ -1,0 +1,231 @@
+using System.Numerics;
+using BotStudio;
+using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Commands;
+using CounterStrikeSharp.API.Modules.Utils;
+using Microsoft.Extensions.Logging;
+using Vector = CounterStrikeSharp.API.Modules.Utils.Vector;
+
+namespace BotRandomizer;
+
+// Built together with the pinned BotRandomizer sources. Reuse its catalog,
+// lifetime management, item-view writer and per-slot state.
+public sealed partial class BotRandomizerPlugin
+{
+    private StudioSettings studio = new();
+    private DateTime settingsChanged;
+    private readonly Dictionary<int, float> lastDrop = new();
+    private readonly List<CHandle<CBaseEntity>> copies = new();
+    private string SettingsFile => Path.GetFullPath(Path.Combine(ModuleDirectory, "../../data/BotCrosshair/studio.json"));
+
+    private void RegisterStudio()
+    {
+        AddCommand("css_studioknife", "Request a knife from the teammate under your crosshair", RequestKnife);
+        RegisterListener<Listeners.OnMapEnd>(ResetDrops);
+        RegisterListener<Listeners.OnMapStart>(_ => ReloadStudio());
+        RegisterEventHandler<EventPlayerSpawn>((ev, _) =>
+        {
+            if (ev.Userid is { IsValid: true, IsBot: true } player)
+            {
+                var code = studio.Resolve(player.PlayerName).Crosshair;
+                if (!string.IsNullOrEmpty(code) && player.CrosshairCodes != code)
+                {
+                    try
+                    {
+                        player.CrosshairCodes = code;
+                        Utilities.SetStateChanged(player, "CCSPlayerController", "m_szCrosshairCodes");
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogWarning(ex, "[Bot Studio] Crosshair update failed");
+                    }
+                }
+            }
+            return HookResult.Continue;
+        });
+        ReloadStudio();
+    }
+
+    private void ReloadStudio()
+    {
+        try
+        {
+            var stamp = File.GetLastWriteTimeUtc(SettingsFile);
+            if (stamp == settingsChanged) return;
+            studio = StudioSettings.Load(SettingsFile);
+            settingsChanged = stamp;
+            foreach (var state in _states.States) _pendingRerolls.Add(state.Slot);
+            Logger.LogInformation("[Bot Studio] Loaded {Profiles} custom profiles", studio.Profiles.Count);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[Bot Studio] Unable to load settings, retaining the last valid profiles");
+        }
+    }
+
+    private BotCosmeticLoadout StudioLoadout(string playerName, byte team, int? music)
+    {
+        var rolled = _roller!.RollLoadout(team, music);
+        var catalog = _catalog!;
+        var profile = studio.Resolve(playerName);
+        var knife = rolled.Knife;
+        if (profile.Knife > 0 && catalog.TryGetKnifePaints((ushort)profile.Knife, out var paints))
+        {
+            var paint = profile.KnifePaint == 0 && paints.Count > 0 ?
+                paints[Random.Shared.Next(paints.Count)] : paints.FirstOrDefault(p => p.PaintKit == profile.KnifePaint);
+            if (paint != null)
+                knife = new((ushort)profile.Knife, paint.PaintKit, Math.Clamp(0.01f, paint.WearMin, paint.WearMax));
+        }
+        var glove = rolled.Glove;
+        var variants = catalog.Gloves.Where(g => g.DefIndex == profile.Glove).ToArray();
+        var variant = profile.GlovePaint == 0 && variants.Length > 0 ?
+            variants[Random.Shared.Next(variants.Length)] : variants.FirstOrDefault(g => g.PaintKit == profile.GlovePaint);
+        if (variant != null)
+            glove = new(variant.DefIndex, variant.PaintKit, Math.Clamp(0.01f, variant.WearMin, variant.WearMax));
+
+        bool ct = team == RandomizerAssets.CounterTerroristTeam;
+        var agents = ct ? RandomizerAssets.CounterTerroristAgents : RandomizerAssets.TerroristAgents;
+        int agentId = ct ? profile.AgentCT : profile.AgentT;
+        var agent = agents.FirstOrDefault(a => a.DefIndex == agentId && agentId > 0);
+        var loadout = new BotCosmeticLoadout
+        {
+            Team = team,
+            AgentModel = agent.ModelPath ?? rolled.AgentModel,
+            AgentDefIndex = agent.ModelPath == null ? rolled.AgentDefIndex : agent.DefIndex,
+            MusicKit = catalog.MusicKits.Contains(profile.Music) ? profile.Music : rolled.MusicKit,
+            Knife = knife, Glove = glove
+        };
+        foreach (var key in profile.Weapons.Keys.Concat(profile.Stickers.Keys).Concat(profile.Charms.Keys).Distinct())
+        {
+            if (!ushort.TryParse(key, out ushort id) || !catalog.TryGetWeapon(id, out var weapon)) continue;
+            WeaponCosmeticSelection? selection = null;
+            if (profile.Weapons.TryGetValue(key, out int paintId))
+            {
+                var paint = weapon.Paints.FirstOrDefault(p => p.PaintKit == paintId);
+                if (paint != null)
+                    selection = new(paint.PaintKit, 0, Math.Clamp(0.01f, paint.WearMin, paint.WearMax),
+                        paint.Legacy, Array.Empty<StickerSelection>(), null);
+            }
+            selection ??= _roller.GetOrCreateWeapon(loadout, id);
+            if (selection == null) continue;
+            if (profile.Stickers.TryGetValue(key, out var stickers) && stickers != null)
+            {
+                int slots = selection.Legacy ? weapon.LegacyStickerSchemaCount : weapon.StickerSchemaCount;
+                selection = selection with { Stickers = stickers.Where(sticker =>
+                    sticker > 0 && catalog.StickerKits.Any(k => k.DefIndex == sticker))
+                    .Take(slots).Select((sticker, slot) => new StickerSelection((uint)sticker, slot, (uint)slot)).ToArray() };
+            }
+            if (profile.Charms.TryGetValue(key, out int charm))
+                selection = selection with { Keychain = charm > 0 && catalog.KeychainDefinitions.Contains((uint)charm)
+                    ? new KeychainSelection((uint)charm, 1) : null };
+            loadout.Weapons[id] = selection;
+        }
+        return loadout;
+    }
+
+    private void ResetDrops()
+    {
+        lastDrop.Clear();
+        copies.Clear();
+    }
+
+    private void RequestKnife(CCSPlayerController? player, CommandInfo info)
+    {
+        if (!studio.KnifeDrop || player is not { IsValid: true, IsBot: false, PawnIsAlive: true } ||
+            player.PlayerPawn.Value is not { IsValid: true, AbsOrigin: { } origin } pawn ||
+            player.HasBeenControlledByPlayerThisRound || !IsPlayableTeam(player.TeamNum)) return;
+        if (lastDrop.TryGetValue(player.Slot, out float last) && Server.CurrentTime - last < 3f)
+        {
+            info.ReplyToCommand("请稍等 3 秒再请求。");
+            return;
+        }
+        try
+        {
+            var eye = new Vector(origin.X, origin.Y, origin.Z + pawn.ViewOffset.Z);
+            var angles = pawn.EyeAngles;
+            float pitch = angles.X * MathF.PI / 180, yaw = angles.Y * MathF.PI / 180;
+            var direction = new Vector3(MathF.Cos(pitch) * MathF.Cos(yaw), MathF.Cos(pitch) * MathF.Sin(yaw), -MathF.Sin(pitch));
+            var end = new Vector(eye.X + direction.X * 200, eye.Y + direction.Y * 200, eye.Z + direction.Z * 200);
+            var hit = Trace.TraceEndShape(eye, end, pawn, new TraceOptions { InteractsWith = Masks.Shot });
+            var target = hit.DidHit() ? hit.HitEntity() : null;
+            var teammate = Utilities.GetPlayers().FirstOrDefault(p =>
+                p.IsValid && p.IsBot && p.PawnIsAlive && !p.HasBeenControlledByPlayerThisRound &&
+                p.TeamNum == player.TeamNum && target != null && p.PlayerPawn.Value?.Handle == target.Handle);
+            if (teammate?.PlayerPawn.Value is not { IsValid: true, AbsOrigin: { } teammateOrigin } teammatePawn)
+            {
+                info.ReplyToCommand("请靠近并用准星对准存活的同队人机。");
+                return;
+            }
+            var inventory = teammatePawn.WeaponServices?.MyWeapons;
+            if (inventory == null) return;
+            foreach (var handle in inventory)
+            {
+                if (handle.Value is not { IsValid: true } item) continue;
+                var knife = new CCSWeaponBase(item.Handle);
+                if (knife.VData?.GearSlot != gear_slot_t.GEAR_SLOT_KNIFE ||
+                    knife.AttributeManager.Item.ItemDefinitionIndex == 31) continue;
+                if (_applicator == null || !_applicator.NativeAvailable) break;
+                var spawn = new Vector(teammateOrigin.X - direction.X * 32, teammateOrigin.Y - direction.Y * 32, teammateOrigin.Z + 46);
+                var copy = _applicator.CopyKnife(knife, spawn);
+                if (copy == null) break;
+                lastDrop[player.Slot] = Server.CurrentTime;
+                copies.Add(new CHandle<CBaseEntity>(copy.EntityHandle.Raw));
+                info.ReplyToCommand($"{teammate.PlayerName} 已掉落一份刀具副本。");
+                return;
+            }
+            info.ReplyToCommand("该队友当前没有可复制的刀。");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[Bot Studio] Knife request failed");
+            info.ReplyToCommand("发刀失败，请检查服务器日志。");
+        }
+    }
+
+    private void ClearDrops()
+    {
+        foreach (var handle in copies)
+            if (handle.Value is { IsValid: true } copy && !copy.OwnerEntity.IsValid) copy.Remove();
+        ResetDrops();
+    }
+}
+
+internal sealed partial class CosmeticApplicator
+{
+    internal CCSWeaponBase? CopyKnife(CCSWeaponBase original, Vector position)
+    {
+        var source = original.AttributeManager.Item;
+        var definition = source.ItemDefinitionIndex;
+        if (definition == 31 || definition == 0) return null;
+        var copy = Utilities.CreateEntityByName<CCSWeaponBase>("weapon_knife");
+        if (copy is not { IsValid: true }) return null;
+        try
+        {
+            copy.DispatchSpawn();
+            copy.Teleport(position, new QAngle(0, 0, 0), new Vector(0, 0, 0));
+            copy.AcceptInput("ChangeSubclass", value: definition.ToString());
+            var view = copy.AttributeManager.Item;
+            view.ItemDefinitionIndex = definition;
+            view.EntityQuality = source.EntityQuality;
+            view.Initialized = true;
+            AssignItemId(view);
+            copy.FallbackPaintKit = original.FallbackPaintKit;
+            copy.FallbackSeed = original.FallbackSeed;
+            copy.FallbackWear = original.FallbackWear;
+            if (copy.FallbackPaintKit > 0)
+            {
+                SetTextureAttributes(view.NetworkedDynamicAttributes, view.AttributeList,
+                    copy.FallbackPaintKit, copy.FallbackSeed, copy.FallbackWear);
+            }
+            copy.CanBePickedUp = true;
+            Utilities.SetStateChanged(copy, "CEconEntity", "m_AttributeManager");
+            return copy;
+        }
+        catch
+        {
+            if (copy.IsValid) copy.Remove();
+            throw;
+        }
+    }
+}
