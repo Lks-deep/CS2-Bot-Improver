@@ -49,6 +49,18 @@ internal static class Dust2
         };
     }
 
+    public static Vector3? SiteWatch(bool lookLong, Func<Vector3, bool> visible)
+    {
+        // Near and far sightlines for each entrance, with the floor height at the entrance.
+        Vector3[] lane = lookLong ? LongAngles : ShortAngles;
+        foreach (var head in lane)
+            if (visible(head)) return head;
+        return null;
+    }
+
+    private static readonly Vector3[] LongAngles = [new(1245,1744,66), new(1070,2179,70)];
+    private static readonly Vector3[] ShortAngles = [new(350,2000,161), new(440,2170,162)];
+
     public static bool NearSite(Vector3 position, bool siteA) =>
         siteA ? Callout(position) is "A 包点" or "A 小" or "A 大" : Callout(position) is "B 包点" or "B 洞";
 

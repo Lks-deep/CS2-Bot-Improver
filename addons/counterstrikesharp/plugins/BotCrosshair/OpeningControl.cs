@@ -108,18 +108,9 @@ public sealed partial class BotCrosshair
             if (players.Count < 3 && plan == DustPlan.BRush) plan = DustPlan.Default;
             var assigned = DustOpenings.Assign(team.Key, plan, players.Values.Select(p =>
                 new OpeningSpawn(p.Slot, Position(p.PlayerPawn.Value!.AbsOrigin!))),
-                Seconds("OpeningHold"), Seconds("DelayedAttack"));
-            if (plan == DustPlan.Long)
-            {
-                var third = assigned.FirstOrDefault(r => r.Value.Name is "控中路" or "看中门");
-                if (third.Value.Name != null && HasWeapon(players[third.Key].PlayerPawn.Value!, 43))
-                {
-                    assigned[third.Key] = team.Key == 2 ? DustOpenings.LongFlash : DustOpenings.CtLongFlash;
-                    foreach (int front in assigned.Where(r => r.Value.Name is "抢 A 大" or "跟 A 大" or "补 A 大")
-                        .Select(r => r.Key).ToArray())
-                        assigned[front] = assigned[front] with { Pause = team.Key == 2 ? 1.8f : 2.7f };
-                }
-            }
+                Seconds("OpeningHold"), Seconds("DelayedAttack"), Random.Shared);
+            if (plan == DustPlan.Long && studio.Value("UtilityMode") > 0)
+                DustOpenings.AssignLongUtility(assigned, team.Key, (slot, def) => HasWeapon(players[slot].PlayerPawn.Value!, def));
             if (team.Key == 2 && plan == DustPlan.Default)
             {
                 var sniper = assigned.FirstOrDefault(r => r.Value.Name == "控中路" && DustOpenings.AwpSpawn(Position(players[r.Key].PlayerPawn.Value!.AbsOrigin!)) &&
@@ -164,7 +155,30 @@ public sealed partial class BotCrosshair
             var route = assigned.Route;
             Vector3? stage = assigned.Leg switch { -1 => route.Entry, 0 => route.Via, 1 => route.Second, _ => null };
             Vector3 target = stage ?? route.Target;
-            bool reached = DustOpenings.IsLongFlash(route)
+            // Once through the doors, close a large gap to the entry before taking the trade angle.
+            if (stage == null && assigned.Started && route.Name is ("跟 A 大" or "补 A 大") && now - openingStarted < 12f)
+            {
+                var leader = openings.FirstOrDefault(p => p.Value.Team == assigned.Team && p.Value.Route.Name == "抢 A 大");
+                if (leader.Value is { Started: true, Finished: false } &&
+                    Utilities.GetPlayerFromSlot(leader.Key) is { PawnIsAlive: true, PlayerPawn.Value: { } leadPawn } &&
+                    leadPawn.Handle == leader.Value.Pawn && leadPawn.AbsOrigin is { } lead)
+                {
+                    Vector3 at = Position(lead);
+                    if (Vector3.DistanceSquared(at, position) > 340f * 340f &&
+                        Vector3.DistanceSquared(at, route.Target) < Vector3.DistanceSquared(position, route.Target))
+                    {
+                        if (now >= assigned.NextRequest)
+                        {
+                            assigned.NextRequest = now + 0.2f;
+                            OrderMove(bot, at);
+                        }
+                        assigned.CheckProgressAt = 0;
+                        bot.IsRunning = true;
+                        return true;
+                    }
+                }
+            }
+            bool reached = route.Grenade != 0
                 ? Vector3.DistanceSquared(position, target) < 32f * 32f
                 : OpeningRoute.Reached(position, target);
             if (reached && assigned.Leg == 0 && route.Pause > 0 && (stage.HasValue || !route.HoldFocus.HasValue))

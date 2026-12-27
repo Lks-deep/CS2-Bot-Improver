@@ -20,9 +20,9 @@ public sealed partial class BotCrosshair
 
     private void PickWarmupActors()
     {
-        pickedWarmupActors = true;
-        var bots = BotStudio.GameRoster.Players().Where(p => p is { IsValid: true, IsBot: true, PawnIsAlive: true, TeamNum: 2 or 3 })
+        var bots = BotStudio.GameRoster.Players().Where(EligibleBot)
             .OrderBy(_ => Random.Shared.Next()).Take(Random.Shared.Next(1, 3)).ToArray();
+        pickedWarmupActors = bots.Length > 0;
         foreach (var bot in bots)
         {
             int habit = Random.Shared.Next(studio.Inspect ? 4 : 3);
@@ -68,6 +68,12 @@ public sealed partial class BotCrosshair
         }
         else if (state.SwitchesLeft % 2 == 0) EquipKnife(slot, state, pawn, now);
         if (!warmupActors.TryGetValue(slot, out var habit)) habit = WarmupHabit.Glance;
+        if (state.WarmupStep == 4)
+        {
+            if (now < state.NextAction) return;
+            state.WarmupStep = 0;
+        }
+        if (state.NextAction > 0) habit = WarmupHabit.Glance;
         if (state.WarmupStep == 0)
         {
             state.ActionStart = now + 0.25f + Random.Shared.NextSingle() * 1.5f;
@@ -82,6 +88,7 @@ public sealed partial class BotCrosshair
             StopView(slot, state, bot);
             StopActions(slot, state);
             state.WarmupStep = 4;
+            state.NextAction = now + 1.3f + Random.Shared.NextSingle() * 3.5f;
             return;
         }
         if (state.WarmupStep == 1)
@@ -97,7 +104,7 @@ public sealed partial class BotCrosshair
         float progress = Math.Clamp((now - state.ActionStart) / (state.ActionEnd - state.ActionStart), 0f, 1f);
         if (habit is WarmupHabit.Glance or WarmupHabit.Turn)
         {
-            float phase = habit == WarmupHabit.Turn ? progress * progress * (3f - 2f * progress) : MathF.Sin(progress * 2f * MathF.PI);
+            float phase = habit == WarmupHabit.Turn ? progress * progress * (3f - 2f * progress) : MathF.Pow(MathF.Sin(progress * MathF.PI), 2);
             Aim initial = state.ActionView;
             state.View = new(initial.Pitch + 3f * MathF.Sin(progress * MathF.PI),
                 Aim.Wrap(initial.Yaw + phase * state.ActionYaw));

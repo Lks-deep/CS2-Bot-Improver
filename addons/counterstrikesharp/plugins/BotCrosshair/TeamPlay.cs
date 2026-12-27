@@ -16,13 +16,15 @@ public sealed partial class BotCrosshair
         public readonly float Expires = expires;
         public readonly string Message = message;
         public readonly bool Hold = hold;
-        public bool Rotation, Retake, CheckedEntry;
+        public bool Rotation, Retake, CheckedEntry, Assist, KnownFocus = true;
         public bool Called;
         public float NextRequest;
     }
 
     private readonly Dictionary<int, TeamOrder> teamOrders = new();
     private readonly HashSet<byte> jumpTeams = new();
+    private readonly Dictionary<int, float> nextAssist = new();
+    private int hurtSupports;
     private int liveT, liveCt;
     private float nextTeamUpdate, nextContactChat;
     private bool planted, splitCalled;
@@ -32,6 +34,7 @@ public sealed partial class BotCrosshair
     private void ResetTeamPlay()
     {
         teamOrders.Clear();
+        nextAssist.Clear();
         footsteps.Clear();
         utility.Clear();
         nextRotation = 0;
@@ -118,23 +121,26 @@ public sealed partial class BotCrosshair
     private bool CanReceiveOrder(int slot) => controller != null &&
         !controller.IsReplaying(slot) && !controller.IsLocked(slot, LockKind.All) && !controller.IsLocked(slot, LockKind.Aim);
 
-    private void ConsiderTrade(CCSPlayerController victim, CCSPlayerController? attacker)
+    private void ConsiderTrade(CCSPlayerController victim, CCSPlayerController? attacker, bool hurt = false)
     {
-        if (!dust2 || frozen || moveTo == null || attacker is not { IsValid: true } ||
+        if (!enabled || !mapReady || !dust2 || frozen || moveTo == null || attacker is not { IsValid: true, TeamNum: 2 or 3 } ||
             attacker.TeamNum == victim.TeamNum || victim.PlayerPawn.Value?.AbsOrigin is not { } origin) return;
         byte team = victim.TeamNum;
         float now = Server.CurrentTime;
         var point = Position(origin);
-        // An allied death can trigger a trade only when there is fresh contact information at that location.
-        if (reports.Nearby(team, point, now, 540f, 1.2f) is not { } enemy) return;
+        if (now < nextAssist.GetValueOrDefault(victim.Slot)) return;
+        var enemy = reports.Nearby(team, point, now, 540f, 1.2f);
+        if (!hurt && !enemy.HasValue) return;
         var support = BotStudio.GameRoster.Players().Where(p => p.Slot != victim.Slot && p.TeamNum == team && EligibleBot(p) &&
-                !teamOrders.ContainsKey(p.Slot) && CanReceiveOrder(p.Slot))
+                !teamOrders.ContainsKey(p.Slot) && CanReceiveOrder(p.Slot) &&
+                p.PlayerPawn.Value is { IsDefusing: false, Bot: { IsEnemyVisible: false, IsAttacking: false } })
             .Select(p => (Player: p, Pawn: p.PlayerPawn.Value!))
             .Where(entry => Vector3.DistanceSquared(Position(entry.Pawn.AbsOrigin!), point) < 520f * 520f)
             .OrderBy(entry => Vector3.DistanceSquared(Position(entry.Pawn.AbsOrigin!), point)).FirstOrDefault();
         if (support.Player == null) return;
-        teamOrders[support.Player.Slot] = new(support.Pawn.Handle, point, enemy + new Vector3(0, 0, 62),
-            now + 2.3f, "我来补枪。", false);
+        nextAssist[victim.Slot] = now + 3f;
+        teamOrders[support.Player.Slot] = new(support.Pawn.Handle, point, (enemy ?? point) + new Vector3(0, 0, 62),
+            now + 3f, hurt ? "我来支援你。" : "我来补枪。", false) { Assist = hurt, KnownFocus = enemy.HasValue };
     }
 
     private Vector3? UpdateTeamOrder(int slot, State state, CCSPlayerPawn pawn, CCSBot bot, Vector3 pos,
@@ -142,7 +148,7 @@ public sealed partial class BotCrosshair
     {
         if (!teamOrders.TryGetValue(slot, out var order)) return null;
         if (order.Pawn != state.Pawn || now >= order.Expires || (order.Hold && planted && !order.Retake) || (order.Retake && !planted) || moveTo == null ||
-            (!order.Hold && BlockedBySmoke(eye, order.Focus)))
+            (!order.Hold && order.KnownFocus && BlockedBySmoke(eye, order.Focus)))
         {
             teamOrders.Remove(slot);
             return null;
@@ -153,9 +159,10 @@ public sealed partial class BotCrosshair
             retakeArrivals++;
             return null;
         }
-        if (localDanger) return null;
-        Vector3? focus = order.Rotation && Vector3.DistanceSquared(pos, order.Target) > 600f * 600f ? null : order.Focus;
-        if (!order.Hold && OpeningRoute.Reached(pos, order.Target) && order.Called) return order.Focus;
+        if (localDanger && (!order.Assist || bot.IsAttacking || bot.IsEnemyVisible)) return null;
+        Vector3? focus = !order.KnownFocus || (order.Rotation && Vector3.DistanceSquared(pos, order.Target) > 600f * 600f)
+            ? null : order.Focus;
+        if (!order.Hold && OpeningRoute.Reached(pos, order.Target) && order.Called) return focus;
         if (now < order.NextRequest) return focus;
         order.NextRequest = now + 0.15f;
         if (!OrderMove(bot, order.Target)) return null;
@@ -164,6 +171,7 @@ public sealed partial class BotCrosshair
         {
             order.Called = true;
             SayFor(pawn.TeamNum, slot, order.Message);
+            if (order.Assist) hurtSupports++;
             if (order.Hold) siteHolds++;
             else trades++;
         }

@@ -1,5 +1,8 @@
 using System;
 using System.Numerics;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using BotCrosshair;
 using BotStudio;
 
@@ -11,7 +14,34 @@ internal static class RouteChecks
         Console.WriteLine("PASS " + name);
     }
 
-    public static void Main()
+    // Inspect the shipped reader without loading the server's native runtime. These getters
+    // feed the unsupported CEconItemAttribute vector path seen on CounterStrikeSharp 381.
+    private static void CheckKnifeReader(string dll)
+    {
+        using var stream = File.OpenRead(dll);
+        using var pe = new PEReader(stream);
+        var metadata = pe.GetMetadataReader();
+        void RejectCalls(string method, params string[] forbidden)
+        {
+            var body = metadata.MethodDefinitions.Select(metadata.GetMethodDefinition)
+                .Single(m => metadata.GetString(m.Name) == method);
+            var il = pe.GetMethodBody(body.RelativeVirtualAddress).GetILBytes()!;
+            foreach (var handle in metadata.MemberReferences)
+            {
+                string name = metadata.GetString(metadata.GetMemberReference(handle).Name);
+                if (!forbidden.Contains(name)) continue;
+                int token = MetadataTokens.GetToken(handle);
+                for (int i = 0; i + 4 < il.Length; i++)
+                    if (il[i] is 0x28 or 0x6f && BitConverter.ToInt32(il, i + 1) == token)
+                        throw new InvalidOperationException($"{method} calls unsupported runtime API {name}");
+            }
+            Expect(true, method + " avoids the runtime calls that failed on the local server");
+        }
+        RejectCalls("DonorAppearance", "get_AttributeList", "get_NetworkedDynamicAttributes");
+        RejectCalls("SpawnKnife", "DispatchSpawn");
+    }
+
+    public static void Main(string[] args)
     {
         var tSpawns = new OpeningSpawn[]
         {
@@ -102,6 +132,29 @@ internal static class RouteChecks
         radar.ObserveCtRadar(2, new(-1936, 2208, 3), 5);
         Expect(radar.SiteSightings(false, 5, out inside) == 2 && inside && radar.NextCall(3, 5.4f) == null,
             "Two human-spotted opponents inform CT rotations without fabricating a bot call");
+        foreach (byte side in new byte[] { 2, 3 })
+            foreach (var plan in Enum.GetValues<DustPlan>())
+                for (int count = 1; count <= 10; count++)
+                {
+                    var spawns = Enumerable.Range(0, count).Select(i => new OpeningSpawn(i, new(i * 90, 0, 4)));
+                    if (DustOpenings.Assign(side, plan, spawns, variation: random).Count != count)
+                        throw new InvalidOperationException($"Unassigned bot: {side} {plan} {count}");
+                }
+        Expect(true, "Both teams assign every slot across six plans and one to ten bots");
+        var execute = DustOpenings.Assign(2, DustPlan.Long, tSpawns);
+        DustOpenings.AssignLongUtility(execute, 2, (slot, def) => (slot, def) is (4, 43) or (3, 46));
+        Expect(execute[4].Grenade == 43 && execute[3].Grenade == 46 && execute[5] == defaultPlan[5] &&
+            execute[1].Pause == 0 && execute[2].Pause == 0 && Dust2.Callout(execute[1].Target) == "A 大大坑",
+            "Rear flash and fire use inventory, both entries advance, the pit and B anchor are assigned");
+        var trio = DustOpenings.Assign(3, DustPlan.Long, ctSpawns.Take(3));
+        DustOpenings.AssignLongUtility(trio, 3, (_, def) => def == 43);
+        Expect(trio.Values.Count(r => r.Grenade == 43) == 1 && trio.Values.Any(r => r.Name == "补 A 大"),
+            "Three bots can run the entry, trade and flash without a fourth spawn");
+        Expect(Enumerable.Range(0, 32).Select(_ => DustOpenings.Assign(3, DustPlan.Long, ctSpawns,
+            variation: random)[1].Target).Distinct().Count() == 2, "CT Long alternates corner and pit setups");
+        Expect(Dust2.SiteWatch(true, _ => false) == null && Dust2.SiteWatch(true, p => p.Y > 2000)?.X == 1070 &&
+            Dust2.SiteWatch(false, _ => true)?.Z == 161, "A guard only selects visible entrance head lines");
+        if (args.Length > 0) CheckKnifeReader(args[0]);
         var drops = new RoundKnifeDrops();
         int spawned = 0;
         bool Spawn() { spawned++; return true; }

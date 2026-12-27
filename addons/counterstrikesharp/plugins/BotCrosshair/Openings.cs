@@ -8,7 +8,7 @@ internal enum DustPlan { Default, Long, DelayedLong, MidToB, Conservative, BRush
 
 internal readonly record struct OpeningRoute(string Name, Vector3 Target, Vector3? Via = null,
     Vector3? Second = null, float Pause = 0, string? Call = null, float Timeout = DustOpenings.Duration,
-    Vector3? HoldFocus = null, Vector3? Entry = null)
+    Vector3? HoldFocus = null, Vector3? Entry = null, int Grenade = 0)
 {
     public static bool Reached(Vector3 position, Vector3 point) =>
         MathF.Abs(position.Z - point.Z) < 74f &&
@@ -31,9 +31,10 @@ internal static class DustOpenings
     internal static readonly Vector3 CtRamp = new(-904, 2184, -75);
     private static readonly Vector3 BDoors = new(-1390, 2290, 6);
 
-    private static readonly OpeningRoute TLong = new("抢 A 大", new(905, 1033, 4), LongDoors,
-        Call: "我去抢 A 大，手里有闪的话给我两颗。");
-    private static readonly OpeningRoute TLongSupport = new("跟 A 大", new(811, 977, 3), LongDoors);
+    private static readonly OpeningRoute TLong = new("抢 A 大", new(1504, 576, -75), LongDoors,
+        new(905, 1033, 4), Call: "我先出 A 大，去争大坑。", Timeout: 20f);
+    private static readonly OpeningRoute TLongSupport = new("跟 A 大", new(1271, 949, 2), LongDoors,
+        new(811, 977, 3), Call: "我跟第二身位，帮你补枪。", Timeout: 20f);
     private static readonly OpeningRoute TShort = new("A 小", new(317, 1787, 88), new(239, 1473, 3), Entry: OutsideMid);
     private static readonly OpeningRoute TShortSupport = new("跟 A 小", new(239, 1473, 3), Entry: OutsideMid);
     private static readonly OpeningRoute TMid = new("控中路", new(-468, 1296, -118), Entry: OutsideMid);
@@ -47,9 +48,9 @@ internal static class DustOpenings
         new(-481, 1758, -120), BDoors, Call: "我从中门转 B，B 洞可以跟进。", Timeout: 22f, Entry: OutsideMid);
     private static readonly OpeningRoute UpperB = new("B 洞夹 B", new(-1936, 2208, 3),
         new(-1964, 1651, 36), Pause: 1.6f, Timeout: 22f, Entry: UpperTunnelEntry);
-    public static readonly OpeningRoute LongFlash = new("A 大闪光支援", new(568, 389, 4), Pause: 2.7f,
+    public static readonly OpeningRoute LongFlash = new("A 大闪光支援", new(568, 389, 4), Grenade: 43, Pause: 3.2f,
         Call: "我跟到 A 大门外支援，你们注意闪。");
-    public static readonly OpeningRoute CtLongFlash = new("A 大反清闪", new(1267, 2042, 5), Pause: 2.7f,
+    public static readonly OpeningRoute CtLongFlash = new("A 大反清闪", new(1267, 2042, 5), Grenade: 43, Pause: 3.2f,
         Call: "我跟过来给你们丢反清闪。");
     public static readonly OpeningRoute SuicideAwp = new("暗道架狙", new(-474, -82, 110), Pause: 2.4f,
         Call: "我带狙去暗道架沙地过点。");
@@ -58,11 +59,35 @@ internal static class DustOpenings
         position.X is > -550 and < -205 && position.Y is > -720 and < -430 &&
         Vector2.DistanceSquared(new(position.X, position.Y), new(-474, -82)) < 490f * 490f;
 
-    public static bool IsLongFlash(OpeningRoute route) => route == LongFlash || route == CtLongFlash;
+    public static bool IsLongFlash(OpeningRoute route) => route.Grenade == 43;
 
-    private static readonly OpeningRoute CtLong = new("抢 A 大", new(1469, 1736, -2), LongCross,
+    // Front two keep their routes. B's anchor remains in place when the rear player changes role.
+    public static void AssignLongUtility(Dictionary<int, OpeningRoute> roles, byte team, Func<int, int, bool> has)
+    {
+        var rear = roles.Where(p => p.Value.Name is "控中路" or "看中门" or "A 小" or "守 A 小" or "跟 A 小")
+            .OrderByDescending(p => p.Value.Name is "控中路" or "看中门").Select(p => p.Key).ToList();
+        int flash = rear.FindIndex(slot => has(slot, 43));
+        if (flash >= 0)
+        {
+            roles[rear[flash]] = team == 2 ? LongFlash : CtLongFlash;
+            rear.RemoveAt(flash);
+        }
+        foreach (int slot in rear)
+        {
+            int fire = team == 2 ? 46 : 48;
+            int grenade = has(slot, 44) ? 44 : has(slot, fire) ? fire : 0;
+            if (grenade == 0) continue;
+            Vector3 release = team == 3 ? new(1273, 1186, 3) :
+                grenade == 44 ? new(639, 227, 2) : new(724, 404, 4);
+            roles[slot] = new("A 门道具支援", release, Pause: 3.2f, Grenade: grenade,
+                Call: "我帮你们清 A 门，留意队友位置。");
+            break;
+        }
+    }
+
+    private static readonly OpeningRoute CtLong = new("抢 A 大", new(1326, 1213, -2), LongCross,
         Call: "我抢 A 大，后面有闪可以给我反清。", HoldFocus: new(905, 1033, 66));
-    private static readonly OpeningRoute CtLongSupport = new("补 A 大", new(1341, 1956, 0), LongCross, HoldFocus: new(1256, 1595, 66));
+    private static readonly OpeningRoute CtLongSupport = new("补 A 大", new(1408, 1472, -7), LongCross, HoldFocus: new(905, 1033, 66));
     private static readonly OpeningRoute CtShort = new("守 A 小", new(425, 2222, 99), HoldFocus: new(350, 2000, 161));
     private static readonly OpeningRoute CtMid = new("看中门", new(-533, 2106, -119), HoldFocus: new(-481, 1758, -58));
     private static readonly OpeningRoute CtB = new("守 B", new(-1936, 2208, 3), BDoors, HoldFocus: new(-2003, 1788, 95), Entry: CtRamp);
@@ -133,9 +158,18 @@ internal static class DustOpenings
     };
 
     public static Dictionary<int, OpeningRoute> Assign(byte team, DustPlan plan, IEnumerable<OpeningSpawn> spawns,
-        float hold = 2.8f, float delay = 3f)
+        float hold = 2.8f, float delay = 3f, Random? variation = null)
     {
         var assignments = new Dictionary<int, OpeningRoute>();
+        // Choose a covered Long setup and a matching trade position for this round.
+        bool playPit = variation?.Next(2) == 1;
+        var ctEntry = playPit ? CtLong with { Target = new(1504,576,-75), Second = new(1408,1472,-7) } : CtLong;
+        var ctTrade = playPit ? CtLongSupport with { Target = new(1326,1213,-2) } : CtLongSupport;
+        if (variation != null)
+        {
+            hold *= 0.85f + variation.NextSingle() * 0.30f;
+            delay *= 0.85f + variation.NextSingle() * 0.30f;
+        }
         if (team is not (2 or 3)) return assignments;
 
         bool ct = team == 3;
@@ -163,11 +197,20 @@ internal static class DustOpenings
 
         var bestLong = pool[0];
         pool.RemoveAt(0);
-        var bestB = pool.MinBy(s => Vector3.DistanceSquared(s.Position, ct ? BDoors : TunnelMouth));
+        if (plan == DustPlan.Long && pool.Count <= 2)
+        {
+            assignments.Add(bestLong.Slot, ct ? ctEntry : TLong);
+            assignments.Add(pool[0].Slot, ct ? ctTrade : TLongSupport);
+            if (pool.Count == 2) assignments.Add(pool[1].Slot, ct ? CtMid : TMid);
+            return assignments;
+        }
+        var bCandidates = plan == DustPlan.Long ? pool.Skip(1) : pool;
+        var bestB = bCandidates.MinBy(s => Vector3.DistanceSquared(s.Position, ct ? BDoors : TunnelMouth));
         pool.Remove(bestB);
         assignments.Add(bestLong.Slot, (ct, plan) switch
         {
             (true, DustPlan.Conservative) => CtLongHold with { Pause = hold },
+            (true, DustPlan.Long) => ctEntry,
             (true, _) => CtLong,
             (false, DustPlan.DelayedLong) => DelayedLong with { Pause = delay },
             (false, DustPlan.Conservative) => TLongHold with { Pause = hold },
@@ -184,7 +227,7 @@ internal static class DustOpenings
 
         OpeningRoute[] remaining = (ct, plan) switch
         {
-            (true, DustPlan.Long) => [CtLongSupport, CtMid, CtShort],
+            (true, DustPlan.Long) => [ctTrade, CtMid, CtShort],
             (true, DustPlan.DelayedLong) => [CtMid, CtShortPush, CtShort],
             (true, DustPlan.MidToB) => [CtShort, CtMidPush, CtBDoors],
             (true, DustPlan.Conservative) => [CtMid with { Pause = hold, HoldFocus = new(-481, 1758, -58) },
@@ -198,8 +241,17 @@ internal static class DustOpenings
                 TShortSupport with { Target = new(327, 1386, 4) }],
             _ => [TMid, TShort, TShortSupport]
         };
-        for (int i = 0; i < pool.Count && i < remaining.Length; i++)
-            assignments.Add(pool[i].Slot, remaining[i]);
+        if (plan == DustPlan.Default && variation?.Next(2) == 1 && pool.Count >= 2)
+            (remaining[0], remaining[1]) = (remaining[1], remaining[0]);
+        OpeningRoute[] reserves = ct ? [CtBDoors, CtShort, CtLongSupport, CtMid]
+            : plan == DustPlan.MidToB ? [UpperB, MidB] : [TShortSupport, TBHold, TLongSupport, TMidHold];
+        for (int i = 0; i < pool.Count; i++)
+        {
+            var route = i < remaining.Length ? remaining[i] : reserves[(i - remaining.Length) % reserves.Length];
+            if (variation != null && route == TLongSupport && variation.Next(2) == 1)
+                route = route with { Target = new(1075, 1051, 3) };
+            assignments.Add(pool[i].Slot, route);
+        }
         return assignments;
     }
 }

@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.5.0";
+    public override string ModuleVersion => "2.6.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -75,6 +75,9 @@ public sealed partial class BotCrosshair : BasePlugin
         public bool JumpSawEnemy;
         public bool JumpAirborne;
         public float NextSightCheck;
+        public int UtilityWeapon;
+        public float NextWatch;
+        public bool WatchLong;
         public float FlashStart;
         public bool FlashThrown;
         public bool SniperScoped;
@@ -175,12 +178,15 @@ public sealed partial class BotCrosshair : BasePlugin
         });
         RegisterEventHandler<EventGrenadeThrown>((ev, _) =>
         {
-            if (ev.Weapon is "flashbang" or "weapon_flashbang" && ev.Userid is { IsValid: true, IsBot: true } bot &&
+            if (ev.Userid is { IsValid: true, IsBot: true } bot &&
                 states.TryGetValue(bot.Slot, out var state) && state.FlashStart > 0 &&
-                bot.PlayerPawn.Value?.Handle == state.Pawn)
+                bot.PlayerPawn.Value?.Handle == state.Pawn &&
+                ev.Weapon.Replace("weapon_", "") == (state.UtilityWeapon switch {
+                    43 => "flashbang", 44 => "hegrenade", 46 => "molotov", 48 => "incgrenade", _ => "" }))
             {
                 state.FlashThrown = true;
-                openingFlashes++;
+                if (state.UtilityWeapon == 43) openingFlashes++;
+                else openingDoorGrenades++;
             }
             return HookResult.Continue;
         });
@@ -248,7 +254,7 @@ public sealed partial class BotCrosshair : BasePlugin
             $"callouts={contactChats} short_checks={shortChecks} trade_orders={trades} site_orders={siteHolds} " +
             $"eco={ecoCalls} rifle_shares={sharedRifles} jump_checks={jumpChecks} opening_flashes={openingFlashes} " +
             $"native_tuned={nativeTuned} native_rejected={nativeRejected} shoulder_holds={shoulderHolds} " +
-            $"utility_calls={utilityCalls} step_sync={stepSync} " +
+            $"utility_calls={utilityCalls} door_grenades={openingDoorGrenades} hurt_support={hurtSupports} step_sync={stepSync} " +
             $"rotate_orders={rotationsOrdered} retake_orders={retakesOrdered} retake_arrivals={retakeArrivals} " +
             $"rollout_over_150={openings.Values.Count(a => a.PeakRunSpeed > 150)}/{openings.Count}");
     }
@@ -350,7 +356,7 @@ public sealed partial class BotCrosshair : BasePlugin
 
     private bool CanUseWeapon(int slot, CCSWeaponBase weapon) =>
         weapon.VData?.GearSlot is gear_slot_t.GEAR_SLOT_RIFLE or gear_slot_t.GEAR_SLOT_PISTOL or gear_slot_t.GEAR_SLOT_KNIFE ||
-        (states.TryGetValue(slot, out var state) && state.FlashStart > 0 && weapon.AttributeManager.Item.ItemDefinitionIndex == 43);
+        (states.TryGetValue(slot, out var state) && state.FlashStart > 0 && weapon.AttributeManager.Item.ItemDefinitionIndex == state.UtilityWeapon);
 
     private void Update(int slot, State state, CCSPlayerPawn pawn, CCSBot bot, Vector origin, CCSWeaponBase weapon)
     {
@@ -496,8 +502,24 @@ public sealed partial class BotCrosshair : BasePlugin
         }
         Vector3? holdFocus = (state.OpeningQuiet || state.OpeningWaiting) && openings.TryGetValue(slot, out var guard)
             ? guard.Route.HoldFocus : null;
+        bool siteWatch = dust2 && pawn.TeamNum == 3 && !planted && !danger && !caution.HasValue &&
+            !sprint && speed < 40 && Dust2.Callout(pos) == "A 包点" && !rotationTravel &&
+            !bot.EyeAnglesUnderPathFinderControl && assignment?.Assist != true;
+        if (siteWatch)
+        {
+            if (state.NextWatch <= now)
+            {
+                state.WatchLong = state.NextWatch == 0 ? slot % 2 == 0 : !state.WatchLong;
+                state.NextWatch = now + 2.4f + Random.Shared.NextSingle() * 1.8f;
+            }
+            bool Visible(Vector3 head) => !BlockedBySmoke(eye, head) && TraceTo(head) >= 0.98f;
+            var watch = Dust2.SiteWatch(state.WatchLong, Visible) ?? Dust2.SiteWatch(!state.WatchLong, Visible);
+            siteWatch = watch.HasValue;
+            if (siteWatch) holdFocus = watch;
+        }
         Vector3 headLine = new(0, 0, 62);
-        Vector3? focus = (nearby ?? noise) + headLine ?? orderFocus ?? sniperFocus ?? holdFocus ?? shortFocus ?? caution + headLine ?? route.Focus;
+        Vector3? focus = (nearby ?? noise ?? caution) + headLine ?? (siteWatch ? holdFocus : orderFocus)
+            ?? sniperFocus ?? holdFocus ?? shortFocus ?? route.Focus;
         if (!sprint && (!state.OpeningWaiting || state.Action == Shoulder) && UpdateActions(slot, state, pawn, bot, eye, movement, now,
             canTravel && !rotationTravel && !quietEntry && !state.OpeningQuiet && !shortFocus.HasValue && !orderFocus.HasValue,
             danger || (followingSteps && state.Action == Shoulder), route, TraceTo))
@@ -517,7 +539,7 @@ public sealed partial class BotCrosshair : BasePlugin
                 else intended = eye;
             }
             Aim goal = Aim.Toward(intended - eye);
-            if (intended != eye && (PlausiblePreAim(pawn, goal) || (holdFocus.HasValue && state.OpeningWaiting && goal.Pitch is > -32f and < 30f)))
+            if (intended != eye && (PlausiblePreAim(pawn, goal) || ((siteWatch || holdFocus.HasValue && state.OpeningWaiting) && goal.Pitch is > -32f and < 30f)))
             {
                 if (shortFocus.HasValue && state.LastShortCheck != shortFocus)
                 {

@@ -196,13 +196,9 @@ public sealed partial class BotRandomizerPlugin
                 int paint = knife.FallbackPaintKit;
                 seed = knife.FallbackSeed;
                 float wear = knife.FallbackWear;
-                var item = knife.AttributeManager.Item;
-                foreach (var attr in item.AttributeList.Attributes.Concat(item.NetworkedDynamicAttributes.Attributes))
-                {
-                    if (attr.AttributeDefinitionIndex == 6 && float.IsFinite(attr.Value) && attr.Value > 0) paint = (int)attr.Value;
-                    if (attr.AttributeDefinitionIndex == 7 && float.IsFinite(attr.Value)) seed = (int)attr.Value;
-                    if (attr.AttributeDefinitionIndex == 8 && float.IsFinite(attr.Value)) wear = Math.Clamp(attr.Value, 0, 1);
-                }
+                // CounterStrikeSharp only supports element access for networked handle vectors.
+                // The upstream applicator already keeps bot paint and wear in its loadout.
+                if (configured?.DefIndex == definition && paint <= 0) return configured;
                 return new(definition, paint, wear);
             }
         }
@@ -220,7 +216,7 @@ public sealed partial class BotRandomizerPlugin
             {
                 var drop = CounterStrikeSharp.API.Modules.Cvars.ConVar<bool>.Find("mp_drop_knife_enable");
                 if (drop != null && !drop.Value) drop.Value = true;
-                var copy = _applicator!.SpawnKnife(knife, seed, new Vector(feet.X, feet.Y, feet.Z + 14));
+                var copy = _applicator!.SpawnKnife(donor, knife, seed, new Vector(feet.X, feet.Y, feet.Z + 14));
                 if (copy == null) return false;
                 copies.Add(new CHandle<CBaseEntity>(copy.EntityHandle.Raw));
                 return true;
@@ -349,7 +345,7 @@ public sealed partial class BotRandomizerPlugin
                     knife.AttributeManager.Item.ItemDefinitionIndex == 31) continue;
                 if (_applicator == null || !_applicator.NativeAvailable) break;
                 var spawn = new Vector(teammateOrigin.X - direction.X * 32, teammateOrigin.Y - direction.Y * 32, teammateOrigin.Z + 46);
-                var copy = _applicator.CopyKnife(knife, spawn);
+                var copy = _applicator.CopyKnife(teammate, knife, spawn);
                 if (copy == null) break;
                 lastDrop[player.Slot] = Server.CurrentTime;
                 copies.Add(new CHandle<CBaseEntity>(copy.EntityHandle.Raw));
@@ -375,20 +371,32 @@ public sealed partial class BotRandomizerPlugin
 
 internal sealed partial class CosmeticApplicator
 {
-    internal CCSWeaponBase? CopyKnife(CCSWeaponBase original, Vector position)
+    internal CCSWeaponBase? CopyKnife(CCSPlayerController donor, CCSWeaponBase original, Vector position)
     {
         ushort def = original.AttributeManager.Item.ItemDefinitionIndex;
         if (def is 0 or 31) return null;
-        return SpawnKnife(new(def, original.FallbackPaintKit, original.FallbackWear), original.FallbackSeed, position);
+        return SpawnKnife(donor, new(def, original.FallbackPaintKit, original.FallbackWear), original.FallbackSeed, position);
     }
 
-    internal CCSWeaponBase? SpawnKnife(KnifeSelection knife, int seed, Vector position)
+    internal CCSWeaponBase? SpawnKnife(CCSPlayerController donor, KnifeSelection knife, int seed, Vector position)
     {
-        var copy = Utilities.CreateEntityByName<CCSWeaponBase>("weapon_knife");
-        if (copy is not { IsValid: true }) return null;
+        if (donor.PlayerPawn.Value?.WeaponServices is not { } weapons) return null;
+        var previous = weapons.MyWeapons.Select(h => h.Raw).ToHashSet();
+        uint active = weapons.ActiveWeapon.Raw;
+        var copy = donor.GiveNamedItem<CCSWeaponBase>("weapon_knife");
+        if (copy is not { IsValid: true } || previous.Contains(copy.EntityHandle.Raw)) return null;
         try
         {
-            copy.DispatchSpawn();
+            if (copy.OwnerEntity.IsValid)
+            {
+                weapons.ActiveWeapon.Raw = copy.EntityHandle.Raw;
+                donor.DropActiveWeapon();
+            }
+            if (copy.OwnerEntity.IsValid)
+            {
+                copy.Remove();
+                return null;
+            }
             copy.Teleport(position, new QAngle(0, 0, 0), new Vector(0, 0, 0));
             copy.AcceptInput("ChangeSubclass", value: knife.DefIndex.ToString());
             var view = copy.AttributeManager.Item;
@@ -409,6 +417,11 @@ internal sealed partial class CosmeticApplicator
         {
             if (copy.IsValid) copy.Remove();
             throw;
+        }
+        finally
+        {
+            if (weapons.MyWeapons.Any(h => h.Raw == active && h.IsValid))
+                weapons.ActiveWeapon.Raw = active;
         }
     }
 }

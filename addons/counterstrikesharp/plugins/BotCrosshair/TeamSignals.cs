@@ -18,6 +18,12 @@ public sealed partial class BotCrosshair
 
     private void RegisterTeamSignals()
     {
+        RegisterEventHandler<EventPlayerHurt>((ev, _) =>
+        {
+            if (ev.DmgHealth > 0 && ev.Health > 0 && ev.Userid is { IsValid: true, TeamNum: 2 or 3 } victim)
+                ConsiderTrade(victim, ev.Attacker, hurt: true);
+            return HookResult.Continue;
+        });
         RegisterEventHandler<EventPlayerFootstep>((ev, _) =>
         {
             if (!enabled || !mapReady || frozen ||
