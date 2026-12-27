@@ -39,6 +39,8 @@ namespace BotStudio
         public static readonly string[] Keys = { "F6", "F7", "F8", "F9", "F10", "F11", "F12", "MOUSE4", "MOUSE5", "INS", "HOME", "END", "PGUP", "PGDN" };
         public Loadout Defaults { get; set; }
         public Loadout LocalPlayer { get; set; }
+        public bool RecordHabits { get; set; }
+        public bool ApplyHabits { get; set; }
         public bool LocalPlayerSkins { get; set; }
         public Dictionary<string, Loadout> Profiles { get; set; }
         public Dictionary<string, int> Tuning { get; set; }

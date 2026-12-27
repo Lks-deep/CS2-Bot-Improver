@@ -54,7 +54,7 @@ internal static class RouteChecks
         var defaultPlan = DustOpenings.Assign(2, DustPlan.Default, tSpawns);
         Expect(defaultPlan.Count == 5 && defaultPlan[1].Name == "抢 A 大" && defaultPlan[5].Name == "摸 B 洞",
             "Dust II T: Long and B slots are chosen from actual positions");
-        Expect(defaultPlan[2].Name == "控中路" && defaultPlan[3].Name == "A 小", "Dust II T default covers Short and Mid");
+        Expect(defaultPlan[2].Name == "跟 A 大" && defaultPlan[3].Name == "控中路", "Dust II default includes a second Long player and Mid coverage");
         var longPlan = DustOpenings.Assign(2, DustPlan.Long, tSpawns);
         Expect(longPlan[2].Name == "跟 A 大" && longPlan[3].Name == "控中路" && longPlan[5] == defaultPlan[5],
             "Dust II T Long pressure still covers Mid and B, with the third spawn going Mid");
@@ -111,7 +111,7 @@ internal static class RouteChecks
             warnings.LongCount(2, 12) == 0, "Friendly death memory cannot identify an enemy");
         Expect(defaultPlan[5].Entry == DustOpenings.UpperTunnelEntry && rush.Values.All(r => r.Entry == DustOpenings.UpperTunnelEntry),
             "Default B and eco B have an upper-tunnel entry before the site");
-        Expect(defaultPlan[2].Entry == DustOpenings.OutsideMid && defaultPlan[3].Entry == DustOpenings.OutsideMid &&
+        Expect(defaultPlan[4].Entry == DustOpenings.OutsideMid && defaultPlan[3].Entry == DustOpenings.OutsideMid &&
             !DustOpenings.AwpSpawn(tSpawns[0].Position), "Middle and Short approach from outside; rear spawn cannot take the suicide AWP route");
         Expect(defense[5].Entry == DustOpenings.CtRamp, "B defender enters from CT ramp");
         Expect(Enumerable.Range(0, 500).All(_ => DustOpenings.Pick(2, 5, true, 90, 100, DustPlan.BRush, null, random)

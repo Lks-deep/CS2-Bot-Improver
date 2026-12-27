@@ -2,6 +2,7 @@ using System.Numerics;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
+using Vector = CounterStrikeSharp.API.Modules.Utils.Vector;
 using Microsoft.Extensions.Logging;
 
 namespace BotCrosshair;
@@ -74,14 +75,14 @@ public sealed partial class BotCrosshair
     private void TeamEconomy(float now)
     {
         if (!dust2 || !frozen || freezeStart <= 0 || now < nextEconomyCheck ||
-            Utilities.GetGameRules() is not { WarmupPeriod: false, BuyTimeEnded: false, TotalRoundsPlayed: > 0 }) return;
+            Utilities.GetGameRules() is not { WarmupPeriod: false, BuyTimeEnded: false } rules) return;
         nextEconomyCheck = now + 0.55f;
         var players = BotStudio.GameRoster.Players().Where(p => p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3,
             PlayerPawn.Value.InBuyZone: true, InGameMoneyServices: not null }).ToArray();
         if (!decidedEconomy)
         {
             decidedEconomy = true;
-            if (now - freezeStart <= 0.85f)
+            if (rules.TotalRoundsPlayed > 0 && now - freezeStart <= 0.85f)
                 foreach (var team in players.GroupBy(p => p.TeamNum))
                     TryEco(team.Key, team.ToArray());
         }
@@ -90,6 +91,7 @@ public sealed partial class BotCrosshair
         {
             if (team.Any(p => ecoLocks.ContainsKey(p.Slot))) continue;
             TryBuyOpeningFlash(team.Key, team);
+            if (rules.TotalRoundsPlayed == 0) continue;
             foreach (var buyer in team.Where(p => EligibleBot(p) && !donors.Contains(p.Slot) && CanReceiveOrder(p.Slot)))
             {
                 if (buyer.PlayerPawn.Value is not { AbsOrigin: { } origin } pawn || Primary(pawn) is not { } rifle) continue;
@@ -114,20 +116,49 @@ public sealed partial class BotCrosshair
 
     private void TryBuyOpeningFlash(byte team, IEnumerable<CCSPlayerController> players)
     {
-        if (PlanFor(team) != DustPlan.Long || !flashBuyDecided.Add(team)) return;
+        if (studio.Value("UtilityMode") <= 0 || (PlanFor(team) is not (DustPlan.Long or DustPlan.SplitA) &&
+            !(team == 2 && PlanFor(team) == DustPlan.Default)) || flashBuyDecided.Contains(team)) return;
         var bots = players.Where(EligibleBot).ToDictionary(p => p.Slot);
-        var roles = DustOpenings.Assign(team, DustPlan.Long, bots.Values.Select(bot =>
+        var roles = DustOpenings.Assign(team, PlanFor(team), bots.Values.Select(bot =>
             new OpeningSpawn(bot.Slot, Position(bot.PlayerPawn.Value!.AbsOrigin!))));
         var candidate = roles.FirstOrDefault(entry => entry.Value.Name is "控中路" or "看中门");
         if (candidate.Value.Name == null) return;
         var helper = bots[candidate.Key];
         var pawn = helper.PlayerPawn.Value!;
-        if (helper.InGameMoneyServices!.Account < 650 || HasWeapon(pawn, 43) || !CanReceiveOrder(helper.Slot) ||
+        if (HasWeapon(pawn, 43) || pawn.AbsOrigin is not { } feet ||
             pawn.WeaponServices!.MyWeapons.Count(entry => entry.Value is { IsValid: true } item &&
                 new CCSWeaponBase(item.Handle).VData?.GearSlot == gear_slot_t.GEAR_SLOT_GRENADES) >= 3)
             return;
+        foreach (var entry in roles.Where(r => r.Value.Name is "抢 A 大" or "跟 A 大" or "补 A 大"))
+        {
+            var donor = bots[entry.Key];
+            if (donor.PlayerPawn.Value is not { AbsOrigin: { } origin, WeaponServices: { } inventory } ||
+                Vector3.DistanceSquared(Position(origin),Position(feet)) > 380f * 380f ||
+                controller!.IsReplaying(donor.Slot) || controller.IsLocked(donor.Slot, BotControllerApi.LockKind.All)) continue;
+            var flash = inventory.MyWeapons.Select(h => h.Value).FirstOrDefault(w => w is { IsValid: true, DesignerName: "weapon_flashbang" });
+            if (flash == null) continue;
+            uint previous = inventory.ActiveWeapon.Raw;
+            try
+            {
+                inventory.ActiveWeapon.Raw = flash.EntityHandle.Raw;
+                donor.DropActiveWeapon();
+                if (!flash.IsValid || flash.OwnerEntity.IsValid) continue;
+                flash.Teleport(new Vector(feet.X, feet.Y, feet.Z + 8), null, new Vector(0,0,0));
+                flashBuyDecided.Add(team);
+                SayFor(team,donor.Slot,"闪放你脚下了，我先去 A 大。");
+                return;
+            }
+            finally
+            {
+                if (inventory.MyWeapons.Any(h => h.Raw == previous && h.IsValid)) inventory.ActiveWeapon.Raw = previous;
+            }
+        }
+        if (helper.InGameMoneyServices!.Account < 650) return;
         if (helper.GiveNamedItem<CCSWeaponBase>("weapon_flashbang") is { IsValid: true })
+        {
             Charge(helper, 200);
+            flashBuyDecided.Add(team);
+        }
     }
 
     private static void Charge(CCSPlayerController buyer, int price)

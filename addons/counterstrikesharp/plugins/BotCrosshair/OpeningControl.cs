@@ -109,8 +109,10 @@ public sealed partial class BotCrosshair
             var assigned = DustOpenings.Assign(team.Key, plan, players.Values.Select(p =>
                 new OpeningSpawn(p.Slot, Position(p.PlayerPawn.Value!.AbsOrigin!))),
                 Seconds("OpeningHold"), Seconds("DelayedAttack"), Random.Shared);
-            if (plan == DustPlan.Long && studio.Value("UtilityMode") > 0)
-                DustOpenings.AssignLongUtility(assigned, team.Key, (slot, def) => HasWeapon(players[slot].PlayerPawn.Value!, def));
+            if ((plan is DustPlan.Long or DustPlan.SplitA || team.Key == 2 && plan == DustPlan.Default && players.Count >= 4) && studio.Value("UtilityMode") > 0)
+                DustOpenings.AssignLongUtility(assigned, team.Key, (slot, def) =>
+                    (plan != DustPlan.SplitA || assigned[slot].Name == "控中路" && def == 43) &&
+                    HasWeapon(players[slot].PlayerPawn.Value!, def));
             if (team.Key == 2 && plan == DustPlan.Default)
             {
                 var sniper = assigned.FirstOrDefault(r => r.Value.Name == "控中路" && DustOpenings.AwpSpawn(Position(players[r.Key].PlayerPawn.Value!.AbsOrigin!)) &&
@@ -124,7 +126,7 @@ public sealed partial class BotCrosshair
                 if (priorPlans.TryGetValue(team.Key, out var last)) recentPlans[team.Key] = last;
                 priorPlans[team.Key] = plan;
                 openingPlans.Add(team.Key, assigned.Count < 4 && plan != DustPlan.BRush ? "首段分路" :
-                    assigned.Values.Any(DustOpenings.IsLongFlash) ? "A 大双人抢位，闪光支援" : DustOpenings.Name(team.Key, plan));
+                    assigned.Values.Any(DustOpenings.IsLongFlash) ? (plan == DustPlan.SplitA ? "两人 A 大配闪，两人 A 小夹 A" : "A 大双人抢位，闪光支援") : DustOpenings.Name(team.Key, plan));
             }
         }
         if (openings.Count > 0) announceAt = openingStarted + 0.55f;

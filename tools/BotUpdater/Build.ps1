@@ -4,7 +4,7 @@ param(
     [switch]$StageOnly,
     [switch]$ReuseStudio,
     [string]$StudioExe = 'CS2BotStudio.exe',
-    [string]$Notes = "听脚步与枪声转向、沙二残局回防跑刀、横拉二次探身与旋转跳、全队发刀、本机玩家自定义外观。"
+    [string]$Notes = "错峰开局与胜利动作、沙二 A 大双人推进、架点横移、本机操作采集与键位轨迹回放。"
 )
 
 $ErrorActionPreference = 'Stop'

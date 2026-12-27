@@ -4,7 +4,7 @@ namespace BotCrosshair;
 
 internal readonly record struct OpeningSpawn(int Slot, Vector3 Position);
 
-internal enum DustPlan { Default, Long, DelayedLong, MidToB, Conservative, BRush }
+internal enum DustPlan { Default, Long, DelayedLong, MidToB, Conservative, BRush, SplitA }
 
 internal readonly record struct OpeningRoute(string Name, Vector3 Target, Vector3? Via = null,
     Vector3? Second = null, float Pause = 0, string? Call = null, float Timeout = DustOpenings.Duration,
@@ -126,6 +126,7 @@ internal static class DustOpenings
         {
             choices.Add((DustPlan.DelayedLong, 18 + (100 - pace) / 4));
             choices.Add((DustPlan.MidToB, team == 2 ? (lowEconomy ? 5 : 12) : 20));
+            if (team == 2 && bots >= 5 && !lowEconomy) choices.Add((DustPlan.SplitA, 24));
         }
         if (team == 2 && bots >= 3 && lowEconomy && rushWeight > 0)
             choices.Add((DustPlan.BRush, rushWeight + pace / 3));
@@ -149,6 +150,7 @@ internal static class DustOpenings
         (2, DustPlan.MidToB) => "中路夹 B，B 洞配合",
         (2, DustPlan.Conservative) => "先慢排架枪，等对面露信息",
         (2, DustPlan.BRush) => "经济局，抱团 Rush B",
+        (2, DustPlan.SplitA) => "A 大两人先控门，A 小两人分路夹 A",
         (2, _) => "开局默认，分路控图",
         (3, DustPlan.Long) => "多一人补 A 大",
         (3, DustPlan.DelayedLong) => "A 小拿信息",
@@ -177,6 +179,14 @@ internal static class DustOpenings
             .ThenBy(s => s.Slot).ToList();
         if (pool.Count < 4 && plan is DustPlan.DelayedLong or DustPlan.MidToB) plan = DustPlan.Default;
         if (pool.Count == 0) return assignments;
+        if (!ct && plan == DustPlan.SplitA && pool.Count >= 5)
+        {
+            OpeningRoute[] lanes = [TLong, TLongSupport, TMid with { Call = "我控中路，带闪就支援 A 大。" },
+                TShort with { Call = "我们两个人走 A 小。" }, TShortSupport];
+            for (int i = 0; i < pool.Count; i++)
+                assignments.Add(pool[i].Slot, i < lanes.Length ? lanes[i] : TBHold);
+            return assignments;
+        }
         if (!ct && plan == DustPlan.BRush && pool.Count >= 3)
         {
             var line = pool.OrderBy(spawn => Vector3.DistanceSquared(spawn.Position, TunnelMouth)).ToArray();
@@ -204,16 +214,19 @@ internal static class DustOpenings
             if (pool.Count == 2) assignments.Add(pool[1].Slot, ct ? CtMid : TMid);
             return assignments;
         }
-        var bCandidates = plan == DustPlan.Long ? pool.Skip(1) : pool;
+        bool pairedDefault = !ct && plan == DustPlan.Default && pool.Count >= 2;
+        var bCandidates = plan == DustPlan.Long || pairedDefault ? pool.Skip(1) : pool;
         var bestB = bCandidates.MinBy(s => Vector3.DistanceSquared(s.Position, ct ? BDoors : TunnelMouth));
         pool.Remove(bestB);
         assignments.Add(bestLong.Slot, (ct, plan) switch
         {
             (true, DustPlan.Conservative) => CtLongHold with { Pause = hold },
             (true, DustPlan.Long) => ctEntry,
-            (true, _) => CtLong,
+            (true, _) => CtLongHold,
             (false, DustPlan.DelayedLong) => DelayedLong with { Pause = delay },
+            (false, DustPlan.MidToB) => TLongHold with { Name = "守 A 门断后", Pause = hold },
             (false, DustPlan.Conservative) => TLongHold with { Pause = hold },
+            (false, DustPlan.Default) when !pairedDefault => TLongHold,
             _ => TLong
         });
         assignments.Add(bestB.Slot, (ct, plan) switch
@@ -234,6 +247,7 @@ internal static class DustOpenings
                 CtShort with { Pause = hold, HoldFocus = new(385, 1995, 161) }, CtBDoors],
             (true, _) => [CtMid, CtShort, CtBDoors],
             (false, DustPlan.Long) => [TLongSupport, TMid, TShort],
+            (false, DustPlan.Default) when pairedDefault => [TLongSupport, TMid, TShort],
             (false, DustPlan.DelayedLong) => [TLongSupport with
                 { Via = DelayedLong.Via, Second = LongDoors, Pause = delay }, TMid, TShort],
             (false, DustPlan.MidToB) => [MidB with { Target = new(-1712, 2303, 3) }, MidB with { Name = "中门跟进补枪", Target = new(-1628, 2466, 6), Call = null }, UpperB with { Name = "B 洞跟进断后", Target = new(-2010, 1964, 5) }],
@@ -241,7 +255,7 @@ internal static class DustOpenings
                 TShortSupport with { Target = new(327, 1386, 4) }],
             _ => [TMid, TShort, TShortSupport]
         };
-        if (plan == DustPlan.Default && variation?.Next(2) == 1 && pool.Count >= 2)
+        if (!pairedDefault && plan == DustPlan.Default && variation?.Next(2) == 1 && pool.Count >= 2)
             (remaining[0], remaining[1]) = (remaining[1], remaining[0]);
         OpeningRoute[] reserves = ct ? [CtBDoors, CtShort, CtLongSupport, CtMid]
             : plan == DustPlan.MidToB ? [UpperB, MidB] : [TShortSupport, TBHold, TLongSupport, TMidHold];

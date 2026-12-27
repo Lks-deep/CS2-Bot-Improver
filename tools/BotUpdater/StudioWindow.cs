@@ -144,6 +144,10 @@ namespace BotUpdater
             var profiles = RailButton("外观与职业档案");
             profiles.Click += delegate { OpenProfiles(); };
             StudioTheme.Put(rail, profiles, 14, 317, 182, 43);
+            var habits = RailButton("操作学习与键位回放");
+            habits.Click += delegate { try { using (var window = new HabitWindow(game)) window.ShowDialog(this); }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, "操作学习"); } };
+            StudioTheme.Put(rail, habits, 14, 369, 182, 43);
             var credits = new LinkLabel { Text = "上游项目  /  ed0ard", LinkColor = StudioTheme.Muted,
                 VisitedLinkColor = StudioTheme.Muted, ActiveLinkColor = StudioTheme.Accent };
             credits.LinkClicked += delegate { Process.Start("https://github.com/ed0ard/CS2-Bot-Improver"); };
