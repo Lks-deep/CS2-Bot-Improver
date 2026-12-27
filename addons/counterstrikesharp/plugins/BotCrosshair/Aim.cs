@@ -15,7 +15,8 @@ internal readonly record struct Aim(float Pitch, float Yaw)
 
     public Vector2 OffsetTo(Aim target) => new(target.Pitch - Pitch, Wrap(target.Yaw - Yaw));
 
-    public Aim Advance(Aim target, float dt, bool checkingCorner, ref Vector2 velocity)
+    public Aim Advance(Aim target, float dt, bool checkingCorner, ref Vector2 velocity,
+        float speedLimit = 0, float accelerationLimit = 0)
     {
         Vector2 error = OffsetTo(target);
         float distance = error.Length();
@@ -26,8 +27,8 @@ internal readonly record struct Aim(float Pitch, float Yaw)
         }
 
         // Decelerate into the target. Limit the total angular speed, including diagonal turns.
-        float maxSpeed = checkingCorner ? 135f : 330f;
-        float acceleration = checkingCorner ? 900f : 2400f;
+        float maxSpeed = speedLimit > 0 ? speedLimit : checkingCorner ? 135f : 330f;
+        float acceleration = accelerationLimit > 0 ? accelerationLimit : checkingCorner ? 900f : 2400f;
         float speed = MathF.Min(maxSpeed, MathF.Sqrt(2f * acceleration * distance));
         Vector2 change = error * (speed / distance) - velocity;
         float maxChange = acceleration * dt;

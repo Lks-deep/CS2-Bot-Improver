@@ -31,6 +31,9 @@ public sealed partial class BotCrosshair
     private void ResetTeamPlay()
     {
         teamOrders.Clear();
+        footsteps.Clear();
+        utility.Clear();
+        reinforcedSite = false;
         jumpTeams.Clear();
         liveT = liveCt = 0;
         timeLeft = 0;
@@ -105,7 +108,8 @@ public sealed partial class BotCrosshair
             .Where(entry => Vector3.DistanceSquared(Position(entry.Pawn.AbsOrigin!), point) < 520f * 520f)
             .OrderBy(entry => Vector3.DistanceSquared(Position(entry.Pawn.AbsOrigin!), point)).FirstOrDefault();
         if (support.Player == null) return;
-        teamOrders[support.Player.Slot] = new(support.Pawn.Handle, point, enemy, now + 2.3f, "我来补枪。", false);
+        teamOrders[support.Player.Slot] = new(support.Pawn.Handle, point, enemy + new Vector3(0, 0, 62),
+            now + 2.3f, "我来补枪。", false);
     }
 
     private Vector3? UpdateTeamOrder(int slot, State state, CCSPlayerPawn pawn, CCSBot bot, Vector3 pos,

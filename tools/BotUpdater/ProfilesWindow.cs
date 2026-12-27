@@ -104,16 +104,16 @@ namespace BotUpdater
             music = ((IEnumerable)cat["musicKits"]).Cast<object>().Select(Convert.ToInt32).ToList();
             stickerIds = new HashSet<int>(Rows(cat["stickerKits"]).Select(row => Num(row,"defIndex")));
 
-            Text = "Studio 2.0  ·  设置";
-            StartPosition = FormStartPosition.CenterParent; Font = new Font("Microsoft YaHei UI", 10);
+            Text = "Studio 2.0  ·  外观与职业档案";
+            StartPosition = FormStartPosition.CenterParent; Font = StudioTheme.Type(10);
             ClientSize = new Size(720, 608); MinimumSize = new Size(736, 648);
-            BackColor = StudioWindow.Surface; ForeColor = Color.White;
+            BackColor = StudioTheme.Canvas; ForeColor = StudioTheme.Text;
             var tabs = new TabControl { Dock = DockStyle.Fill };
-            var loadout = new TabPage("机器人物品 / 职业档案") { BackColor = Color.FromArgb(245,248,250), ForeColor = Color.Black };
-            var habits = new TabPage("动作 / 人机发刀") { BackColor = Color.FromArgb(245,248,250), ForeColor = Color.Black };
+            var loadout = new TabPage("机器人物品 / 职业档案") { BackColor = StudioTheme.Card, ForeColor = StudioTheme.Text };
+            var habits = new TabPage("动作 / 请求发刀") { BackColor = StudioTheme.Card, ForeColor = StudioTheme.Text };
             tabs.TabPages.Add(loadout); tabs.TabPages.Add(habits);
             var bottom = new Panel { Height = 54, Dock = DockStyle.Bottom };
-            var save = new Button { Text = "保存设置", BackColor = StudioWindow.Accent, ForeColor = StudioWindow.Surface, FlatStyle = FlatStyle.Flat };
+            var save = StudioTheme.Button("保存设置", true);
             save.SetBounds(546,8,148,36); bottom.Controls.Add(save);
             Controls.Add(tabs); Controls.Add(bottom);
             LabelAt(loadout,"应用档案",20,18,92);
@@ -161,11 +161,19 @@ namespace BotUpdater
             RefreshProfiles(null);
         }
 
-        private static void Put(Control parent, Control control, int x, int y, int w, int h) { control.SetBounds(x,y,w,h); parent.Controls.Add(control); }
+        private static void Put(Control parent, Control control, int x, int y, int w, int h)
+        {
+            if (control is TextBox || control is ListBox || control is ComboBox)
+            {
+                control.BackColor = StudioTheme.Control;
+                control.ForeColor = StudioTheme.Text;
+            }
+            StudioTheme.Put(parent, control, x, y, w, h);
+        }
         private static void LabelAt(Control parent,string text,int x,int y,int w) { Put(parent,new Label {Text=text},x,y,w,26); }
         private static void ButtonAt(Control parent,string text,int x,int y,int w,int h,Action click)
         {
-            var button=new Button {Text=text}; button.Click+=delegate {click();}; Put(parent,button,x,y,w,h);
+            var button=StudioTheme.Button(text); button.Click+=delegate {click();}; Put(parent,button,x,y,w,h);
         }
         private static void FillGroups(ComboBox combo,List<PaintGroup> groups)
         {

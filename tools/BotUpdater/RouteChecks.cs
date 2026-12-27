@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using BotCrosshair;
+using BotStudio;
 
 internal static class RouteChecks
 {
@@ -44,6 +45,28 @@ internal static class RouteChecks
         var split = DustOpenings.Assign(2, DustPlan.MidToB, tSpawns);
         Expect(split[2].Target == split[5].Target && split[2].Via != split[5].Via && split[2].Second.HasValue,
             "Mid-to-B and upper tunnels have separate approaches to the same site");
+        var rush = DustOpenings.Assign(2, DustPlan.BRush, tSpawns);
+        Expect(rush.Count == 5 && rush.Values.All(role => role.Name == "冲 B 洞") && rush[5].Call != null,
+            "Low-economy B rush sends the entire lineup, led by the closest spawn");
+        var holdPlan = DustOpenings.Assign(2, DustPlan.Conservative, tSpawns, hold: 4.5f);
+        Expect(holdPlan[1].Pause == 4.5f && holdPlan[1].HoldFocus.HasValue && holdPlan[5].HoldFocus.HasValue,
+            "Conservative openers hold separate known angles for the configured time");
+        var random = new Random(53);
+        var selected = new HashSet<DustPlan>();
+        for (int i = 0; i < 150; i++)
+            selected.Add(DustOpenings.Pick(2, 5, true, 50, 70, DustPlan.Long, DustPlan.Default, random));
+        Expect(!selected.Contains(DustPlan.Long) && selected.Contains(DustPlan.BRush) &&
+            selected.Contains(DustPlan.Conservative), "Tactics avoid the previous plan and use the eco and conservative options");
+        for (int i = 0; i < 150; i++)
+            selected.Add(DustOpenings.Pick(3, 5, true, 50, 70, DustPlan.Long, DustPlan.Default, random));
+        Expect(Enumerable.Range(0, 80).All(_ => DustOpenings.Pick(3, 5, true, 100, 100, null, null, random) != DustPlan.BRush) &&
+            Enumerable.Range(0, 80).All(_ => DustOpenings.Pick(2, 5, false, 100, 100, null, null, random) != DustPlan.BRush),
+            "B rush weighting requires both the T side and low team economy");
+        var oldSettings = new StudioSettings();
+        Expect(oldSettings.Value("ReactionTime") == 250 && oldSettings.Value("BurstRest") == 230, "Old settings acquire gentler defaults");
+        oldSettings.Tuning["ReactionTime"] = 7000;
+        Expect(oldSettings.Value("ReactionTime") == 650 && TuningCatalog.Display(TuningCatalog.Parameters.First(p =>
+            p.Key == "AimFocusInitial"), 165) == "1.65°", "Parameter bounds and displayed aim units match runtime values");
         var callouts = new Reports();
         Vector3 mid = new(-440, 1000, -62);
         string? midName = Dust2.Callout(mid);

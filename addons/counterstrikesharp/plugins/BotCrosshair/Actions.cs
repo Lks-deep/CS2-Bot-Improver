@@ -12,8 +12,8 @@ public sealed partial class BotCrosshair
 {
     private StudioSettings studio = new();
     private float freezeStart;
-    private const int Peek = 1, Spin = 2;
-    private int feints, widePeeks, spinJumps, warmups;
+    private const int Peek = 1, Spin = 2, Shoulder = 3;
+    private int feints, widePeeks, spinJumps, warmups, shoulderHolds;
     private enum WarmupHabit { Glance, Turn, Crouch, Inspect }
     private readonly Dictionary<int, WarmupHabit> warmupActors = new();
     private bool pickedWarmupActors;
@@ -138,7 +138,20 @@ public sealed partial class BotCrosshair
                 controller!.UpdateUsercmdMovement(slot, state.MoveToken, 0.14f, -state.PeekSide * 0.43f);
             if (elapsed > 0.12f && state.ActionButton == 0)
                 state.ActionButton = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 100);
-            state.View = state.View.Advance(state.ActionView, Server.TickInterval, true, ref state.Velocity);
+            state.View = SmoothAim(state, state.ActionView, Server.TickInterval, true);
+            SetNativeView(bot, state.View);
+            return true;
+        }
+        if (state.Action == Shoulder)
+        {
+            if (!studio.Peeks || danger || now >= state.ActionEnd || bot.EyeAnglesUnderPathFinderControl)
+            {
+                StopActions(slot, state);
+                return false;
+            }
+            float movementSide = now - state.ActionStart < 0.17f ? state.PeekSide : -state.PeekSide;
+            controller!.UpdateUsercmdMovement(slot, state.MoveToken, 0f, movementSide * Ratio("ShoulderSpeed"));
+            state.View = SmoothAim(state, state.ActionView, Server.TickInterval, true);
             SetNativeView(bot, state.View);
             return true;
         }
@@ -162,7 +175,7 @@ public sealed partial class BotCrosshair
         if (!studio.SpinJump || danger || route.Draw || route.Hurry || route.Focus.HasValue || !canTravel ||
             state.KnifeToken <= 0 || now < state.NextAction || bot.EyeAnglesUnderPathFinderControl) return false;
         state.NextAction = now + 12f + Random.Shared.NextSingle() * 10f;
-        if (Random.Shared.NextSingle() > 0.12f || movement.Length() < 130) return false;
+        if (Random.Shared.Next(100) >= studio.Value("SpinChance") || movement.Length() < 130) return false;
         Aim heading = Aim.Toward(movement);
         if (MathF.Abs(Aim.Wrap(heading.Yaw - ReadView(pawn).Yaw)) > 20f) return false;
         var along = Vector3.Normalize(movement);
@@ -183,6 +196,26 @@ public sealed partial class BotCrosshair
         state.Action = Spin;
         spinJumps++;
         return true;
+    }
+
+    private void StartShoulder(int slot, State state, Vector3 eye, Aim aim, float now, Func<Vector3, float> trace)
+    {
+        if (!studio.Peeks || state.Action != 0 || state.MoveToken > 0 || now < state.NextAction) return;
+        state.NextAction = now + 3.5f + Random.Shared.NextSingle() * 3f;
+        if (Random.Shared.Next(100) >= studio.Value("ShoulderChance")) return;
+        float yaw = aim.Yaw * MathF.PI / 180f;
+        var left = new Vector3(-MathF.Sin(yaw), MathF.Cos(yaw), 0);
+        float leftClear = trace(eye + left * 66f);
+        float rightClear = trace(eye - left * 66f);
+        if (MathF.Max(leftClear, rightClear) < 0.95f) return;
+        state.PeekSide = leftClear >= rightClear ? 1f : -1f;
+        state.MoveToken = controller!.StartUsercmdMovement(slot, 0f, state.PeekSide * Ratio("ShoulderSpeed"));
+        if (state.MoveToken <= 0) return;
+        state.Action = Shoulder;
+        state.ActionStart = now;
+        state.ActionEnd = now + 0.34f;
+        state.ActionView = aim;
+        shoulderHolds++;
     }
 
     private void StopActions(int slot, State state)

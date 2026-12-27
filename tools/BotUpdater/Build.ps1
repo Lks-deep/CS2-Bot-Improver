@@ -3,7 +3,8 @@ param(
     [string]$Controller = 'build/controller/unpacked',
     [switch]$StageOnly,
     [switch]$ReuseStudio,
-    [string]$Notes = "Dust II 实时目击报点、第二时间打 A 大、中路夹 B、A 小逐点预瞄、队伍经济支援。每回合只选一到两个人机做热身动作。"
+    [string]$StudioExe = 'CS2BotStudio.exe',
+    [string]$Notes = "全新控制台；火力、瞄准与原版参数可视化；Dust II 按经济选择战术，增加 AD 支架、脚步协同和队友直接发刀。"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,7 +39,8 @@ $trees += @(Get-ChildItem $source -Filter '*.cs' | ForEach-Object {
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_.FullName), $null, $_.FullName)
 })
 $shared = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText((Get-Content 'tools/BotUpdater/StudioSettings.cs' -Raw))
-$trees += $shared
+$tuning = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText((Get-Content 'tools/BotUpdater/TuningCatalog.cs' -Raw))
+$trees += @($shared, $tuning)
 $options = [Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new([Microsoft.CodeAnalysis.OutputKind]::DynamicallyLinkedLibrary).
     WithOptimizationLevel([Microsoft.CodeAnalysis.OptimizationLevel]::Release).
     WithNullableContextOptions([Microsoft.CodeAnalysis.NullableContextOptions]::Enable)
@@ -51,7 +53,7 @@ if (!$result.Success) { throw '插件编译失败。' }
 New-Item -ItemType Directory -Path (Split-Path "$release/$plugin") -Force | Out-Null
 [IO.File]::WriteAllBytes((Join-Path $PWD "$release/$plugin"), $stream.ToArray())
 $stream.Dispose()
-& "$PSScriptRoot/BuildRandomizer.ps1" -Metadata $metadata -Options $options -Shared $shared -Output "$release/$randomizer"
+& "$PSScriptRoot/BuildRandomizer.ps1" -Metadata $metadata -Options $options -Shared @($shared, $tuning) -Output "$release/$randomizer"
 
 $files = @($api, 'addons/BotController/bin/win64/BotController.dll', 'addons/BotController/gamedata.json',
     'addons/counterstrikesharp/plugins/BotControllerImpl/BotControllerImpl.dll')
@@ -75,7 +77,7 @@ if ($previous) {
 if ($ReuseStudio) {
     if (!(Test-Path "$app/CS2BotStudio.exe" -PathType Leaf)) { throw '未找到可复用的 Studio。' }
 } else {
-    & "$PSScriptRoot/BuildStudio.ps1" -App $app
+    & "$PSScriptRoot/BuildStudio.ps1" -App $app -Executable $StudioExe
 }
 node "$PSScriptRoot/catalog-labels.cjs" $Game "$app/catalog-labels.json"
 if ($LASTEXITCODE) { throw '饰品名称目录生成失败。' }

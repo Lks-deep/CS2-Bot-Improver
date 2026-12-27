@@ -114,7 +114,7 @@ public sealed partial class BotCrosshair
 
     private void TryBuyOpeningFlash(byte team, IEnumerable<CCSPlayerController> players)
     {
-        if ((DustPlan)(openingRound % 4) != DustPlan.Long || !flashBuyDecided.Add(team)) return;
+        if (PlanFor(team) != DustPlan.Long || !flashBuyDecided.Add(team)) return;
         var bots = players.Where(EligibleBot).ToDictionary(p => p.Slot);
         var roles = DustOpenings.Assign(team, DustPlan.Long, bots.Values.Select(bot =>
             new OpeningSpawn(bot.Slot, Position(bot.PlayerPawn.Value!.AbsOrigin!))));

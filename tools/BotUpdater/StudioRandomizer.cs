@@ -24,6 +24,11 @@ public sealed partial class BotRandomizerPlugin
         AddCommand("css_studioknife", "Request a knife from the teammate under your crosshair", RequestKnife);
         RegisterListener<Listeners.OnMapEnd>(ResetDrops);
         RegisterListener<Listeners.OnMapStart>(_ => ReloadStudio());
+        RegisterEventHandler<EventRoundFreezeEnd>((_, _) =>
+        {
+            GiveTeamKnives();
+            return HookResult.Continue;
+        });
         RegisterEventHandler<EventPlayerSpawn>((ev, _) =>
         {
             if (ev.Userid is { IsValid: true, IsBot: true } player)
@@ -130,6 +135,56 @@ public sealed partial class BotRandomizerPlugin
         copies.Clear();
     }
 
+    private static CCSWeaponBase? PlayerKnife(CCSPlayerPawn pawn)
+    {
+        if (pawn.WeaponServices is not { } inventory) return null;
+        foreach (var handle in inventory.MyWeapons)
+        {
+            if (handle.Value is not { IsValid: true } item) continue;
+            var knife = new CCSWeaponBase(item.Handle);
+            if (knife.VData?.GearSlot == gear_slot_t.GEAR_SLOT_KNIFE &&
+                knife.AttributeManager.Item.ItemDefinitionIndex is not (0 or 31)) return knife;
+        }
+        return null;
+    }
+
+    private void GiveTeamKnives()
+    {
+        if (studio.Value("AutoKnife") == 0 || _applicator == null || !_applicator.NativeAvailable ||
+            Utilities.GetGameRules()?.WarmupPeriod == true) return;
+        try
+        {
+            var players = Utilities.GetPlayers().Where(p =>
+                p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 } &&
+                !p.HasBeenControlledByPlayerThisRound && p.PlayerPawn.Value is { IsValid: true }).ToArray();
+            foreach (var team in players.GroupBy(p => p.TeamNum))
+            {
+                var humans = team.Where(p => !p.IsBot).ToArray();
+                if (humans.Length == 0) continue;
+                var donor = team.Where(p => p.IsBot).Select(p => (Player: p, Knife: PlayerKnife(p.PlayerPawn.Value!)))
+                    .Where(p => p.Knife != null).OrderBy(_ => Random.Shared.Next()).FirstOrDefault();
+                if (donor.Knife == null) continue;
+                int gifts = 0;
+                foreach (var friend in humans)
+                {
+                    var target = PlayerKnife(friend.PlayerPawn.Value!) ?? friend.GiveNamedItem<CCSWeaponBase>(
+                        friend.TeamNum == 2 ? "weapon_knife_t" : "weapon_knife");
+                    if (target is not { IsValid: true }) continue;
+                    _applicator.CopyKnifeAppearance(donor.Knife, target);
+                    gifts++;
+                }
+                if (gifts == 0) continue;
+                string name = string.Concat(donor.Player.PlayerName.Where(c => !char.IsControl(c)).Take(16));
+                foreach (var friend in humans)
+                    friend.PrintToChat($"[队伍] {name}：给队友发了我的刀，切刀就能看到。");
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "[Bot Studio] Automatic knife sharing did not complete");
+        }
+    }
+
     private void RequestKnife(CCSPlayerController? player, CommandInfo info)
     {
         if (!studio.KnifeDrop || player is not { IsValid: true, IsBot: false, PawnIsAlive: true } ||
@@ -193,6 +248,27 @@ public sealed partial class BotRandomizerPlugin
 
 internal sealed partial class CosmeticApplicator
 {
+    internal void CopyKnifeAppearance(CCSWeaponBase original, CCSWeaponBase copy)
+    {
+        var source = original.AttributeManager.Item;
+        var definition = source.ItemDefinitionIndex;
+        copy.AcceptInput("ChangeSubclass", value: definition.ToString());
+        var view = copy.AttributeManager.Item;
+        view.ItemDefinitionIndex = definition;
+        view.EntityQuality = source.EntityQuality;
+        view.Initialized = true;
+        view.AttributeList.Attributes.RemoveAll();
+        view.NetworkedDynamicAttributes.Attributes.RemoveAll();
+        AssignItemId(view);
+        copy.FallbackPaintKit = original.FallbackPaintKit;
+        copy.FallbackSeed = original.FallbackSeed;
+        copy.FallbackWear = original.FallbackWear;
+        if (copy.FallbackPaintKit > 0)
+            SetTextureAttributes(view.NetworkedDynamicAttributes, view.AttributeList,
+                copy.FallbackPaintKit, copy.FallbackSeed, copy.FallbackWear);
+        Utilities.SetStateChanged(copy, "CEconEntity", "m_AttributeManager");
+    }
+
     internal CCSWeaponBase? CopyKnife(CCSWeaponBase original, Vector position)
     {
         var source = original.AttributeManager.Item;
@@ -204,22 +280,8 @@ internal sealed partial class CosmeticApplicator
         {
             copy.DispatchSpawn();
             copy.Teleport(position, new QAngle(0, 0, 0), new Vector(0, 0, 0));
-            copy.AcceptInput("ChangeSubclass", value: definition.ToString());
-            var view = copy.AttributeManager.Item;
-            view.ItemDefinitionIndex = definition;
-            view.EntityQuality = source.EntityQuality;
-            view.Initialized = true;
-            AssignItemId(view);
-            copy.FallbackPaintKit = original.FallbackPaintKit;
-            copy.FallbackSeed = original.FallbackSeed;
-            copy.FallbackWear = original.FallbackWear;
-            if (copy.FallbackPaintKit > 0)
-            {
-                SetTextureAttributes(view.NetworkedDynamicAttributes, view.AttributeList,
-                    copy.FallbackPaintKit, copy.FallbackSeed, copy.FallbackWear);
-            }
+            CopyKnifeAppearance(original, copy);
             copy.CanBePickedUp = true;
-            Utilities.SetStateChanged(copy, "CEconEntity", "m_AttributeManager");
             return copy;
         }
         catch

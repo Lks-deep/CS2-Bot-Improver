@@ -17,7 +17,7 @@ $main = Replace-Entry $main '_roller.RollLoadout((byte)@event.Team, music)' 'Stu
 $main = Replace-Entry $main 'ModuleVersion => "1.3.5"' 'ModuleVersion => "1.3.5-studio.2"'
 $main = Replace-Entry $main '_pendingRerolls.Remove(playerSlot);' "_pendingRerolls.Remove(playerSlot);`n        lastDrop.Remove(playerSlot);"
 $global = 'global using System; global using System.Linq; global using System.Collections.Generic; global using System.IO; [assembly: System.Reflection.AssemblyVersion("2.0.0.0")]'
-$trees = @($Shared, [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($global),
+$trees = @($Shared) + @([Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($global),
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($main, $null, 'BotRandomizer.cs'),
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText((Get-Content "$PSScriptRoot/StudioRandomizer.cs" -Raw), $null, 'StudioRandomizer.cs'))
 $trees += @(Get-ChildItem "$randomizer/Cosmetics" -Filter '*.cs' | ForEach-Object {

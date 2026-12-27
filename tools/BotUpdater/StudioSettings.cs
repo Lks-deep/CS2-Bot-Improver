@@ -39,6 +39,7 @@ namespace BotStudio
         public static readonly string[] Keys = { "F6", "F7", "F8", "F9", "F10", "F11", "F12", "MOUSE4", "MOUSE5", "INS", "HOME", "END", "PGUP", "PGDN" };
         public Loadout Defaults { get; set; }
         public Dictionary<string, Loadout> Profiles { get; set; }
+        public Dictionary<string, int> Tuning { get; set; }
         public bool KnifeDrop { get; set; }
         public string DropKey { get; set; }
         public bool Warmup { get; set; }
@@ -51,9 +52,12 @@ namespace BotStudio
         {
             Defaults = new Loadout();
             Profiles = new Dictionary<string, Loadout>(StringComparer.OrdinalIgnoreCase);
+            Tuning = new Dictionary<string, int>();
             DropKey = "F7";
             KnifeDrop = Warmup = Inspect = Peeks = SpinJump = RunWithKnife = true;
         }
+
+        public int Value(string key) { return TuningCatalog.Read(Tuning, key); }
 
         public Loadout Resolve(string name)
         {
@@ -91,6 +95,7 @@ namespace BotStudio
             if (value == null || value.Profiles == null || value.Defaults == null ||
                 Array.IndexOf(Keys, value.DropKey) < 0) throw new InvalidDataException("设置内容无效。");
             value.Profiles = new Dictionary<string, Loadout>(value.Profiles, StringComparer.OrdinalIgnoreCase);
+            if (value.Tuning == null) value.Tuning = new Dictionary<string, int>();
             foreach (var profile in value.Profiles.Values) Validate(profile);
             Validate(value.Defaults);
             return value;

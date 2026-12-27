@@ -4,7 +4,9 @@
 
 ## 使用
 
-退出 CS2，打开 `outputs/CS2BotUpdater/CS2BotStudio.exe`，选择游戏的 `game/csgo` 目录并点击更新。保留旁边的 `releases` 和 `backup` 目录。安装器使用本地版本清单，校验包和原版文件后再安装。完成设置后使用 Studio 的「启动机器人模式」。也可以用原版 Panel 启动后执行 `exec botstudio`。恢复原版前先退出游戏。
+从旧版升级到 v2.3.0 时，先退出 CS2 和旧 Studio，再打开原目录里的 `CS2BotStudio-2.3.exe`。便携包里仍叫 `CS2BotStudio.exe`。点击「更新 v2.3.0」后，可在新界面保存参数并启动游戏。原目录共用已下载的更新包、备份与游戏路径。
+
+在 Studio 选择游戏的 `game/csgo` 目录并点击更新。保留旁边的 `releases` 和 `backup` 目录。安装器使用本地版本清单，校验包和原版文件后再安装。完成设置后使用 Studio 的「启动机器人模式」。也可以用原版 Panel 启动后执行 `exec botstudio`。恢复原版前先退出游戏。
 
 ## 自定义
 
@@ -49,6 +51,18 @@ A 小预瞄按楼梯、上沿、出口和包点过点逐级切换头线。单人
 3. 观战一名往 A 小走的人机，看它是否按楼梯近角、上沿、出口的顺序转移准心。再看回合开头有多少人机做热身动作。
 4. 控制台输入 `bot_crosshair`。状态里有 `callouts`、`short_checks`、`opening_flashes`、`jump_checks`、`trade_orders`、`eco` 和 `rifle_shares`。这些计数在对应条件满足时才增加。若需恢复原版，退出游戏后在 Studio 点击「恢复原版」。
 
+## v2.3.0 火力、视角与战术
+
+新界面提供「火力与瞄准」「战术与身法」「原版参数」三页，共 37 项。每项可拖动滑块或输入数值，帮助文字说明单位和用途。可恢复本页默认设置。保存后下一次启动载入；旧饰品、准星和按键从原设置读取。
+
+火力强度会缩短或拉长自动武器的连射窗口，并调整半自动武器开火间隔。瞄准精度、接敌反应、扣扳机等待、转速和预瞄扇区可独立调整。16 个引擎参数调用 BotController 的 BotProfile API，包括 Skill、Aggression、Teamwork、AimFocus 和转头弹簧项。原版瞄点模式和道具频率调用上游插件的 `bot_aim` 和 `bot_nades`。主机防止写入共享档案时可用 `native_tuned` 与 `native_rejected` 检查写入结果。
+
+Dust II 的进攻与防守各自抽取开局。经济和进攻倾向影响权重，出生位决定负责哪条路线。少钱的 T 有机会整队 Rush B，其他回合可以慢排架枪、双人抢 A 大配闪、第二时间进攻或中路夹 B。上轮用过的打法优先排除。近处确认有持续道具与多人接触时，CT 会报点并可调一名队友补防，留人看住另一侧。
+
+预瞄只接管落在合理视野范围里的目标与墙沿。站住有效角度时可有一次短 AD 探身和收回。附近实际听到玩家快跑时，机器人在安全条件下同步跑步。每个有人类玩家的阵营每回合可随机选一名机器人，把现有刀具外观直接发给本队玩家，在本地对局里生效。
+
+验收时可在同一张 Dust II 连续打几个回合，观察开局分路和聊天。进入架点或遇到敌方道具，再对照控制台 `bot_crosshair` 的 `shoulder_holds`、`step_sync` 和 `utility_calls`。可在火力页改两个明显不同的数值，保存重进后对比人机的连射节奏。
+
 ## 构建
 
 在仓库根目录使用 PowerShell 7 和 Node.js。初始化仓库的 BotRandomizer、BotController 子模块，将 BotController v0.10.3 的 Windows Metamod 和 CSS API 两个发行包解压到同一个 `build/controller/unpacked` 目录，保留各自的 `addons` 路径。使用准备好的原版游戏安装构建首个包，后续包会沿用之前的原版文件哈希。BotRandomizer 的扩展代码在本目录中，构建时与固定版本的上游源码一起编译。
@@ -61,4 +75,4 @@ A 小预瞄按楼梯、上沿、出口和包点过点逐级切换头线。单人
 
 更新器正在运行且界面代码未改时，构建可加 `-ReuseStudio` 复用现有应用。
 
-`RouteChecks.cs` 是独立的回归检查入口，在 .NET 10 控制台项目中与插件目录里的 `Dust2.cs`、`Openings.cs`、`Aim.cs`、`Route.cs` 和 `Corners.cs` 一起编译。检查覆盖出生位分路、第二时间、中夹 B、报点去重、A 小排点、跑刀、回防、烟雾遮挡与转向。实战效果需要在游戏中检查。
+`RouteChecks.cs` 是独立的回归检查入口。在 .NET 10 控制台项目中加入 `Dust2.cs`、`Openings.cs`、`Aim.cs`、`Route.cs`、`Corners.cs`、`StudioSettings.cs` 和 `TuningCatalog.cs`。检查覆盖战术选择、出生位、报点去重、A 小排点、跑刀、回防、烟雾遮挡、转向和可调参数边界。实战效果需要在游戏中检查。

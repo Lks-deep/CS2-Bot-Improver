@@ -36,8 +36,32 @@ public sealed partial class BotCrosshair
     private bool openingPending;
     private float openingStarted;
     private float announceAt;
-    private int openingRound;
+    private readonly Dictionary<byte, DustPlan> roundPlans = new();
+    private readonly Dictionary<byte, DustPlan> priorPlans = new();
+    private readonly Dictionary<byte, DustPlan> recentPlans = new();
     private int openingRoutes, openingChats;
+
+    private void ChoosePlans()
+    {
+        if (!dust2 || roundPlans.Count != 0 || Utilities.GetGameRules()?.WarmupPeriod == true) return;
+        var players = Utilities.GetPlayers().Where(p => p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 }).ToArray();
+        foreach (var team in players.GroupBy(p => p.TeamNum))
+        {
+            byte side = team.Key;
+            int bots = team.Count(EligibleBot);
+            if (bots == 0) continue;
+            var accounts = team.Where(p => p.InGameMoneyServices != null).ToArray();
+            bool low = accounts.Length > 0 &&
+                accounts.Count(p => p.InGameMoneyServices!.Account <= 2250 &&
+                    p.PlayerPawn.Value is { } pawn && Primary(pawn) == null) * 2 >= accounts.Length + 1;
+            DustPlan? previous = priorPlans.TryGetValue(side, out var prior) ? prior : null;
+            DustPlan? recent = recentPlans.TryGetValue(side, out var older) ? older : null;
+            roundPlans[side] = DustOpenings.Pick(side, bots, low, studio.Value("Aggression"),
+                studio.Value("EcoBRush"), previous, recent, Random.Shared);
+        }
+    }
+
+    private DustPlan PlanFor(byte team) => roundPlans.GetValueOrDefault(team, DustPlan.Default);
 
     private void ResetOpenings()
     {
@@ -71,14 +95,18 @@ public sealed partial class BotCrosshair
         if (Utilities.GetGameRules()?.WarmupPeriod == true) return;
         openingStarted = Server.CurrentTime;
         if (moveTo == null) return;
+        ChoosePlans();
 
         var teams = Utilities.GetPlayers().Where(EligibleBot).GroupBy(p => p.TeamNum);
         foreach (var team in teams)
         {
-            DustPlan plan = (DustPlan)(openingRound % 4);
+            DustPlan plan = PlanFor(team.Key);
             var players = team.ToDictionary(p => p.Slot);
+            if (players.Count < 4 && plan is DustPlan.DelayedLong or DustPlan.MidToB) plan = DustPlan.Default;
+            if (players.Count < 3 && plan == DustPlan.BRush) plan = DustPlan.Default;
             var assigned = DustOpenings.Assign(team.Key, plan, players.Values.Select(p =>
-                new OpeningSpawn(p.Slot, Position(p.PlayerPawn.Value!.AbsOrigin!))));
+                new OpeningSpawn(p.Slot, Position(p.PlayerPawn.Value!.AbsOrigin!))),
+                Seconds("OpeningHold"), Seconds("DelayedAttack"));
             if (plan == DustPlan.Long)
             {
                 var third = assigned.FirstOrDefault(r => r.Value.Name is "控中路" or "看中门");
@@ -99,16 +127,20 @@ public sealed partial class BotCrosshair
             foreach (var entry in assigned)
                 openings.Add(entry.Key, new(entry.Value, players[entry.Key].PlayerPawn.Value!.Handle, team.Key));
             if (assigned.Count > 0)
-                openingPlans.Add(team.Key, assigned.Count < 4 ? "首段分路" :
+            {
+                if (priorPlans.TryGetValue(team.Key, out var last)) recentPlans[team.Key] = last;
+                priorPlans[team.Key] = plan;
+                openingPlans.Add(team.Key, assigned.Count < 4 && plan != DustPlan.BRush ? "首段分路" :
                     assigned.Values.Any(DustOpenings.IsLongFlash) ? "A 大双人抢位，闪光支援" : DustOpenings.Name(team.Key, plan));
+            }
         }
-        openingRound++;
         if (openings.Count > 0) announceAt = openingStarted + 0.55f;
     }
 
     private bool UpdateOpening(int slot, State state, CCSBot bot, Vector3 position, float now, bool danger, bool grounded)
     {
         state.OpeningWaiting = false;
+        state.OpeningQuiet = false;
         if (openingStarted == 0 || state.OpeningEnded) return false;
         if (openings.TryGetValue(slot, out var assigned) && assigned.Pawn != state.Pawn)
             assigned = null;
@@ -169,6 +201,12 @@ public sealed partial class BotCrosshair
             }
             if (state.OpeningWaiting)
             {
+                StopOpeningRun(slot, state);
+                return false;
+            }
+            if (route.HoldFocus.HasValue && Vector3.DistanceSquared(position, target) < 370f * 370f)
+            {
+                state.OpeningQuiet = true;
                 StopOpeningRun(slot, state);
                 return false;
             }

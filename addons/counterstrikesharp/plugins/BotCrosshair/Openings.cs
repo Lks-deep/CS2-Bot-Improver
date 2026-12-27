@@ -4,10 +4,11 @@ namespace BotCrosshair;
 
 internal readonly record struct OpeningSpawn(int Slot, Vector3 Position);
 
-internal enum DustPlan { Default, Long, DelayedLong, MidToB }
+internal enum DustPlan { Default, Long, DelayedLong, MidToB, Conservative, BRush }
 
 internal readonly record struct OpeningRoute(string Name, Vector3 Target, Vector3? Via = null,
-    Vector3? Second = null, float Pause = 0, string? Call = null, float Timeout = DustOpenings.Duration)
+    Vector3? Second = null, float Pause = 0, string? Call = null, float Timeout = DustOpenings.Duration,
+    Vector3? HoldFocus = null)
 {
     public static bool Reached(Vector3 position, Vector3 point) =>
         MathF.Abs(position.Z - point.Z) < 74f &&
@@ -59,20 +60,64 @@ internal static class DustOpenings
         Call: "我走 A 小前压一波。");
     private static readonly OpeningRoute CtMidPush = new("中路前压", new(-481, 1758, -120), CtMid.Target,
         Call: "我从中门前压。");
+    private static readonly OpeningRoute TLongHold = new("A 大门外架枪", new(588, 643, 4),
+        HoldFocus: new(651, 753, 66), Call: "我先架 A 大门口，等他们露头。");
+    private static readonly OpeningRoute TShortHold = new("A 小慢排", new(239, 1473, 3),
+        HoldFocus: new(362, 1580, 69));
+    private static readonly OpeningRoute TMidHold = new("中路架枪", new(-468, 1296, -118),
+        HoldFocus: new(-481, 1758, -58));
+    private static readonly OpeningRoute TBHold = new("停在 B 洞口", new(-1802, 1195, 36),
+        HoldFocus: new(-1964, 1651, 98));
+    private static readonly OpeningRoute CtLongHold = new("架 A 大过点", LongCross,
+        HoldFocus: new(1341, 1956, 64));
+    private static readonly OpeningRoute RushB = UpperB with { Name = "冲 B 洞", Pause = 0f };
+
+    public static DustPlan Pick(byte team, int bots, bool lowEconomy, int aggression, int rushWeight,
+        DustPlan? previous, DustPlan? recent, Random random)
+    {
+        if (bots < 2) return DustPlan.Default;
+        int pace = Math.Clamp(aggression, 0, 100);
+        var choices = new List<(DustPlan Plan, int Weight)>
+        {
+            (DustPlan.Default, 32),
+            (DustPlan.Conservative, 14 + (100 - pace) / 2),
+            (DustPlan.Long, 10 + pace / 2)
+        };
+        if (bots >= 4)
+        {
+            choices.Add((DustPlan.DelayedLong, 18 + (100 - pace) / 4));
+            choices.Add((DustPlan.MidToB, team == 2 && lowEconomy ? 14 : 30));
+        }
+        if (team == 2 && bots >= 3 && lowEconomy && rushWeight > 0)
+            choices.Add((DustPlan.BRush, rushWeight + pace / 3));
+        choices.RemoveAll(option => option.Plan == previous);
+        int total = choices.Sum(option => option.Plan == recent ? Math.Max(1, option.Weight / 3) : option.Weight);
+        int draw = random.Next(total);
+        foreach (var option in choices)
+        {
+            draw -= option.Plan == recent ? Math.Max(1, option.Weight / 3) : option.Weight;
+            if (draw < 0) return option.Plan;
+        }
+        return DustPlan.Default;
+    }
 
     public static string Name(byte team, DustPlan plan) => (team, plan) switch
     {
         (2, DustPlan.Long) => "先抢 A 大，中路和 B 洞留人",
         (2, DustPlan.DelayedLong) => "A 大第二时间，中路先控图",
         (2, DustPlan.MidToB) => "中路夹 B，B 洞配合",
+        (2, DustPlan.Conservative) => "先慢排架枪，等对面露信息",
+        (2, DustPlan.BRush) => "经济局，抱团 Rush B",
         (2, _) => "开局默认，分路控图",
         (3, DustPlan.Long) => "多一人补 A 大",
         (3, DustPlan.DelayedLong) => "A 小拿信息",
         (3, DustPlan.MidToB) => "中门拿信息",
+        (3, DustPlan.Conservative) => "稳住第一道交汇口",
         _ => "开局各守交汇口"
     };
 
-    public static Dictionary<int, OpeningRoute> Assign(byte team, DustPlan plan, IEnumerable<OpeningSpawn> spawns)
+    public static Dictionary<int, OpeningRoute> Assign(byte team, DustPlan plan, IEnumerable<OpeningSpawn> spawns,
+        float hold = 2.8f, float delay = 3f)
     {
         var assignments = new Dictionary<int, OpeningRoute>();
         if (team is not (2 or 3)) return assignments;
@@ -82,6 +127,16 @@ internal static class DustOpenings
             .ThenBy(s => s.Slot).ToList();
         if (pool.Count < 4 && plan is DustPlan.DelayedLong or DustPlan.MidToB) plan = DustPlan.Default;
         if (pool.Count == 0) return assignments;
+        if (!ct && plan == DustPlan.BRush && pool.Count >= 3)
+        {
+            var line = pool.OrderBy(spawn => Vector3.DistanceSquared(spawn.Position, TunnelMouth)).ToArray();
+            for (int i = 0; i < line.Length; i++)
+            {
+                var route = i == 0 ? RushB with { Call = "经济局走 B 洞，我第一个进，跟我补枪。" } : RushB;
+                assignments.Add(line[i].Slot, route);
+            }
+            return assignments;
+        }
         if (pool.Count == 1)
         {
             var only = pool[0];
@@ -94,19 +149,37 @@ internal static class DustOpenings
         pool.RemoveAt(0);
         var bestB = pool.MinBy(s => Vector3.DistanceSquared(s.Position, ct ? BDoors : TunnelMouth));
         pool.Remove(bestB);
-        assignments.Add(bestLong.Slot, ct ? CtLong : plan == DustPlan.DelayedLong ? DelayedLong : TLong);
-        assignments.Add(bestB.Slot, ct ? CtB : plan == DustPlan.MidToB ? UpperB : TB);
+        assignments.Add(bestLong.Slot, (ct, plan) switch
+        {
+            (true, DustPlan.Conservative) => CtLongHold with { Pause = hold },
+            (true, _) => CtLong,
+            (false, DustPlan.DelayedLong) => DelayedLong with { Pause = delay },
+            (false, DustPlan.Conservative) => TLongHold with { Pause = hold },
+            _ => TLong
+        });
+        assignments.Add(bestB.Slot, (ct, plan) switch
+        {
+            (true, DustPlan.Conservative) => CtB with { Pause = hold, HoldFocus = new(-2003, 1788, 95) },
+            (true, _) => CtB,
+            (false, DustPlan.MidToB) => UpperB,
+            (false, DustPlan.Conservative) => TBHold with { Pause = hold },
+            _ => TB
+        });
 
         OpeningRoute[] remaining = (ct, plan) switch
         {
             (true, DustPlan.Long) => [CtLongSupport, CtMid, CtShort],
             (true, DustPlan.DelayedLong) => [CtMid, CtShortPush, CtShort],
             (true, DustPlan.MidToB) => [CtShort, CtMidPush, CtShort],
+            (true, DustPlan.Conservative) => [CtMid with { Pause = hold, HoldFocus = new(-481, 1758, -58) },
+                CtShort with { Pause = hold, HoldFocus = new(385, 1995, 161) }, CtShort],
             (true, _) => [CtMid, CtShort, CtShort],
             (false, DustPlan.Long) => [TLongSupport, TMid, TShort],
             (false, DustPlan.DelayedLong) => [TLongSupport with
-                { Via = DelayedLong.Via, Second = LongDoors, Pause = DelayedLong.Pause }, TMid, TShort],
+                { Via = DelayedLong.Via, Second = LongDoors, Pause = delay }, TMid, TShort],
             (false, DustPlan.MidToB) => [MidB, MidB, UpperB],
+            (false, DustPlan.Conservative) => [TMidHold with { Pause = hold }, TShortHold with { Pause = hold },
+                TShortSupport],
             _ => [TMid, TShort, TShortSupport]
         };
         for (int i = 0; i < pool.Count && i < remaining.Length; i++)

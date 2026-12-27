@@ -182,6 +182,10 @@ internal sealed class Reports
         return count;
     }
 
+    public int CountNear(byte team, Vector3 point, float now, float range, float age) =>
+        seen.Count(contact => contact.Key.Team == team && now - contact.Value.Time <= age &&
+            Vector3.DistanceSquared(contact.Value.Point, point) < range * range);
+
     public Vector3? Nearby(byte team, Vector3 pos, float now, float range = 740f, float maxAge = 5f)
     {
         Vector3? result = null;
