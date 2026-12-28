@@ -21,6 +21,7 @@ public sealed partial class BotCrosshair
         public readonly nint Pawn = pawn;
         public readonly byte Team = team;
         public bool Started;
+        public bool Learned;
         public float PeakRunSpeed;
         public int Leg = route.Entry.HasValue ? -1 : 0;
         public float PauseUntil;
@@ -110,23 +111,26 @@ public sealed partial class BotCrosshair
             var assigned = DustOpenings.Assign(team.Key, plan, players.Values.Select(p =>
                 new OpeningSpawn(p.Slot, Position(p.PlayerPawn.Value!.AbsOrigin!))),
                 Seconds("OpeningHold"), Seconds("DelayedAttack"), Random.Shared);
-            if ((plan is DustPlan.Long or DustPlan.SplitA || team.Key == 2 && plan == DustPlan.Default && players.Count >= 4) && studio.Allows("LongUtility") && studio.Value("UtilityMode") > 0)
-                DustOpenings.AssignLongUtility(assigned, team.Key, (slot, def) =>
-                    (plan != DustPlan.SplitA || assigned[slot].Name == "控中路" && def == 43) &&
-                    HasWeapon(players[slot].PlayerPawn.Value!, def),
-                    slot => studio.ApplyHabits && studio.Allows("Spawn") && routes.FromSpawn(team.Key, Position(players[slot].PlayerPawn.Value!.AbsOrigin!),
-                        team.Key == 2 ? DustOpenings.LongFlash : DustOpenings.CtLongFlash).HasValue);
             if (team.Key == 2 && plan == DustPlan.Default)
             {
                 var sniper = assigned.FirstOrDefault(r => r.Value.Name == "控中路" && DustOpenings.AwpSpawn(Position(players[r.Key].PlayerPawn.Value!.AbsOrigin!)) &&
                     HasWeapon(players[r.Key].PlayerPawn.Value!, 9));
                 if (sniper.Value.Name != null) assigned[sniper.Key] = DustOpenings.SuicideAwp;
             }
+            // Prefer a real recording of one spawn per side. Preserve the other
+            // team assignments; the learned prefix itself determines this bot's destination.
+            var recorded = studio.ApplyHabits && studio.Allows("Spawn")
+                ? assigned.Keys.Select(slot => (Slot:slot,
+                    Entry:routes.AtSpawn(team.Key, Position(players[slot].PlayerPawn.Value!.AbsOrigin!))))
+                    .Where(x => x.Entry.HasValue)
+                    .OrderBy(x => Vector3.DistanceSquared(Position(players[x.Slot].PlayerPawn.Value!.AbsOrigin!),
+                        x.Entry!.Value.Run.Frames[0].Pos)).ToArray() : [];
+            int learnedSlot = recorded.Length == 0 ? -1 : recorded[0].Slot;
             foreach (var entry in assigned)
             {
                 var pawn = players[entry.Key].PlayerPawn.Value!;
                 var job = new OpeningAssignment(entry.Value, pawn.Handle, team.Key);
-                if (studio.ApplyHabits && studio.Allows("Spawn")) job.Sample = routes.FromSpawn(team.Key, Position(pawn.AbsOrigin!), entry.Value);
+                if (entry.Key == learnedSlot) job.Sample = recorded[0].Entry;
                 openings.Add(entry.Key, job);
             }
             if (assigned.Count > 0)
@@ -138,6 +142,10 @@ public sealed partial class BotCrosshair
             }
         }
         if (openings.Count > 0) announceAt = openingStarted + 0.55f;
+        if (studio.ApplyHabits && studio.Allows("Spawn") && Utilities.GetPlayerFromSlot(0) is { IsBot:false } host &&
+            host.TeamNum is 2 or 3 && !openings.Values.Any(a => a.Team == host.TeamNum && a.Sample.HasValue))
+            host.PrintToChat($"[Studio] 本回合没有同出生位的可用开局录制（本图 {routes.OpeningCount} 段），继续原战术。");
+
     }
 
     private bool UpdateOpening(int slot, State state, CCSBot bot, Vector3 position, float now, bool danger, bool grounded)
@@ -314,7 +322,7 @@ public sealed partial class BotCrosshair
                 .Select(p =>
                 {
                     string name = string.Concat(p.PlayerName.Where(ch => !char.IsControl(ch)).Take(16));
-                    return $"{name} {openings[p.Slot].Route.Name}";
+                    return $"{name} {(openings[p.Slot].Learned ? "模仿真人开局" : openings[p.Slot].Route.Name)}";
                 }).ToArray();
             if (roles.Length == 0) continue;
             foreach (var player in players)

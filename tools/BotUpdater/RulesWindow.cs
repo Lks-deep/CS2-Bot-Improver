@@ -47,7 +47,7 @@ namespace BotUpdater
             new Rule("Shoulder","身法","左右晃动架枪","守点时有空间就短距离横移，准心保持在入口。"),
             new Rule("Jump","身法","跳看侦察","沙二中路或暗道条件合适时跳看，落地后根据所见报点。"),
             new Rule("Plans","战术","沙二开局分路","按阵营、出生位置、经济和近期打法分路。开局模仿和 A 大道具需要分路。"),
-            new Rule("LongUtility","战术","A 大道具支援","沙二开局安排支援位买闪、给闪或投掷背包里的闪、雷和火。"),
+            new Rule("LongUtility","战术","原版道具投掷","使用原版 NadeSystem 的录制投掷起点和速度。删除后关闭原版脚本投掷。"),
             new Rule("Support","战术","守点道具支援","沙二防守方发现进攻迹象后，安排附近队友给道具。"),
             new Rule("Trade","战术","支援与补枪","沙二队友遇袭或阵亡时调附近有条件的队友支援。"),
             new Rule("Rotate","战术","包点回防","沙二根据包点失守、进攻信息和下包位置调动防守队员。"),
@@ -144,7 +144,7 @@ namespace BotUpdater
                 rule.Key=="Inspect" && !settings.Inspect ||
                 (rule.Group=="身法" && rule.Key!="Jump" && !settings.Peeks))
                 return "动作设置已关";
-            if ((rule.Key=="LongUtility" || rule.Key=="OpeningRun" || rule.Key=="Spawn") && !settings.Allows("Plans")) return "需恢复开局分路";
+            if ((rule.Key=="OpeningRun" || rule.Key=="Spawn") && !settings.Allows("Plans")) return "需恢复开局分路";
             if ((rule.Key=="Wide" || rule.Key=="DuckPeek" || rule.Key=="Repeat") && !settings.Allows("Peek")) return "需恢复小身位试探";
             if (rule.Key=="Clutch" && !settings.Allows("Walk")) return "需恢复放慢脚步";
             return "已保留";

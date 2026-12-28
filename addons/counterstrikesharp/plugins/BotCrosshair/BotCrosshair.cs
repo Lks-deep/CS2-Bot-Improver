@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.14.0";
+    public override string ModuleVersion => "2.15.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -257,6 +257,7 @@ public sealed partial class BotCrosshair : BasePlugin
         priorPlans.Clear();
         recentPlans.Clear();
         FindMoveTo();
+        ResolveFreezeView();
     }
 
     private void EndMap()
@@ -299,7 +300,7 @@ public sealed partial class BotCrosshair : BasePlugin
             $"API={controller?.ApiVersion ?? 0} active={active} contacts={contacts} corners={corners} walks={walks} " +
             $"knives={knives} draws={draws} rotations={rotations} failures={failures} " +
             $"opening_nav={(moveTo != null ? "on" : "native")} opening_routes={openingRoutes} opening_chats={openingChats} " +
-            $"warmups={warmups} sways={freezeSways} looks={freezeLooks} ducks={freezeDucks} feints={feints} wide_peeks={widePeeks} spin_jumps={spinJumps} spin_airborne={spinAirborne} " +
+            $"warmups={warmups} freeze_actual={freezeMotion}/{freezeMeasured} freeze_direct={freezeFallback} sways={freezeSways} looks={freezeLooks} ducks={freezeDucks} feints={feints} wide_peeks={widePeeks} spin_jumps={spinJumps} spin_airborne={spinAirborne} " +
             $"callouts={contactChats} short_checks={shortChecks} trade_orders={trades} site_orders={siteHolds} " +
             $"eco={ecoCalls} rifle_shares={sharedRifles} jump_checks={jumpChecks} opening_flashes={openingFlashes} " +
             $"native_tuned={nativeTuned} native_rejected={nativeRejected} shoulder_holds={shoulderHolds} " +
@@ -354,7 +355,7 @@ public sealed partial class BotCrosshair : BasePlugin
             ChoosePlans();
             RunEconomyCheck(now);
             if (!studio.Warmup || Utilities.GetGameRules()?.FreezePeriod != true) return;
-            if (!pickedWarmupActors && now-freezeStart >= 0.18f) PickWarmupActors();
+            if (!pickedWarmupActors && now-freezeStart >= 0.05f) PickWarmupActors();
         }
         if (openingPending) CaptureOpening();
         if (!frozen) SampleRunningSteps(now);
@@ -549,7 +550,7 @@ public sealed partial class BotCrosshair : BasePlugin
         {
             var sample = opening.Sample;
             opening.Sample = null;
-            bool safe = studio.Allows("Spawn") && studio.ApplyHabits && !openingThreat && !localDanger && !planted && !rotationTravel &&
+            bool safe = studio.Allows("Spawn") && studio.ApplyHabits && !openingThreat && !planted && !rotationTravel &&
                 !orderFocus.HasValue && !opening.Finished && !state.OpeningEnded && state.Action==0 &&
                 state.FlashStart==0 && !bot.IsOpeningDoor && (sample == null || now-openingStarted < 0.3f);
             if (safe && FollowRoute(slot,state,pawn,bot,pos,opening.Route.Target,
@@ -558,16 +559,17 @@ public sealed partial class BotCrosshair : BasePlugin
                 if (sample.HasValue)
                 {
                     opening.Started = true;
+                    opening.Learned = true;
                     spawnStarts++;
+
                     if (Utilities.GetPlayerFromSlot(0) is { } owner && owner.TeamNum == pawn.TeamNum)
-                        owner.PrintToChat($"[Studio] {Utilities.GetPlayerFromSlot(slot)?.PlayerName} 正在模仿你的开局 · {opening.Route.Name}");
+                        owner.PrintToChat($"[Studio] {Utilities.GetPlayerFromSlot(slot)?.PlayerName} 正在复刻你的出生点路线，阵亡后观战此队友。");
                 }
-                var lane = opening.Route;
-                Vector3? stage = opening.Leg switch { -1 => lane.Entry, 0 => lane.Via, 1 => lane.Second, _ => null };
-                if (stage.HasValue && OpeningRoute.Reached(pos, stage.Value)) opening.Leg++;
+
                 return;
             }
-            LeaveRoute(slot,state);
+            LeaveRoute(slot,state, safe ? "录制结束或偏离" : "发现危险或战术任务改变");
+            if (opening.Learned) EndOpening(slot,state,opening);
         }
         bool sprint = UpdateOpening(slot, state, bot, pos, now, openingThreat, grounded);
         if (sprint && freshSpawn && openings.TryGetValue(slot, out var rollout))

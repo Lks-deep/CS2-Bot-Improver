@@ -20,7 +20,7 @@ internal sealed partial class RecordedRoutes
         if (info?.Spawn is not {} point || info.Map != map || info.Team is not (2 or 3)) return;
         Vector3 spawn = new(point.X,point.Y,point.Z);
         // Continuations share the same spawn metadata even after the player has crossed the map.
-        if (!(Vector3.DistanceSquared(spawn,frames[0].Pos) <= 16*16)) return;
+        if (!(Vector3.DistanceSquared(spawn,frames[0].Pos) <= 24*24)) return;
         var prefix = WithoutAirSpins(frames).FirstOrDefault();
         if (prefix == null || prefix.Count < 32 || prefix[0].Time != 0 || !prefix.Any(f => Vector3.DistanceSquared(f.Pos,spawn)>128*128)) return;
         bool flash = info.Events?.Any(e => e.Action == "grenade_thrown" && e.Weapon == "flashbang" &&
@@ -49,5 +49,21 @@ internal sealed partial class RecordedRoutes
             nearest = distance;
         }
         return best;
+    }
+
+    // One normal BOT can use a real opening directly from its own spawn, even
+    // when the generated round plan would send it to a different lane.
+    public Entry? AtSpawn(int team, Vector3 pos)
+    {
+        Opening? best = null;
+        float nearest = 44*44;
+        foreach (var opening in starts)
+        {
+            float distance = Vector3.DistanceSquared(pos,opening.Run.Frames[0].Pos);
+            if (team != opening.Team || distance >= nearest || Math.Abs(pos.Z-opening.Spawn.Z)>12) continue;
+            best = opening;
+            nearest = distance;
+        }
+        return best == null ? null : new Entry(best.Run,0);
     }
 }

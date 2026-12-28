@@ -90,7 +90,7 @@ public sealed partial class BotCrosshair
         foreach (var team in players.GroupBy(p => p.TeamNum))
         {
             if (team.Any(p => ecoLocks.ContainsKey(p.Slot))) continue;
-            if (studio.Allows("LongUtility") && studio.Allows("Plans")) TryBuyOpeningFlash(team.Key, team);
+
             if (!studio.Allows("Rifle") || rules.TotalRoundsPlayed == 0) continue;
             foreach (var buyer in team.Where(p => EligibleBot(p) && !donors.Contains(p.Slot) && CanReceiveOrder(p.Slot)))
             {

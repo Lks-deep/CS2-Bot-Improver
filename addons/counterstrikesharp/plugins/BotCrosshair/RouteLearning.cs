@@ -12,6 +12,18 @@ public sealed partial class BotCrosshair
     private Task<RecordedRoutes>? readingRoutes;
     private bool reloadRoutes;
     private int spawnStarts, spawnTicks;
+    private string lastSpawnLearning = "本地图还没有执行出生点模仿";
+    private string lastLearning = "本地图还没有实际跟随";
+    private readonly Dictionary<int,string> learningBots = new();
+
+    private void LogLearning(int slot, RouteFollow run)
+    {
+        string name = Utilities.GetPlayerFromSlot(slot)?.PlayerName ?? $"BOT {slot}";
+        learningBots[slot] = name;
+        Logger.LogInformation("[Studio Learning] {Bot} began {Mode} with {Count} frames", name,
+            run.FromSpawn ? "spawn" : "route", run.Run.Frames.Length-run.Index);
+    }
+
     private int routeStarts, routeTicks, routeJumps;
     private sealed class RouteFollow(RecordedRoutes.Entry entry,Vector3 goal,float now)
     {
@@ -22,6 +34,8 @@ public sealed partial class BotCrosshair
         public bool FromSpawn;
         public int LastWeapon;
         public long Move,Buttons;
+        public int Applied;
+        public double PositionError, AngleError;
         public ulong Held;
         public float Renew;
     }
@@ -42,12 +56,23 @@ public sealed partial class BotCrosshair
         if(reloadRoutes){reloadRoutes=false; LoadRoutes();}
     }
 
-    private void LeaveRoute(int slot,State s)
+    private void LeaveRoute(int slot,State s,string reason="接敌、回合变化或路线已改变")
     {
         if(s.Follow is not {} f) return;
         if(f.Move>0) controller!.CancelUsercmdMovement(slot,f.Move);
         if(f.Buttons>0) controller!.CancelUsercmdInjection(slot,f.Buttons);
         if(s.ViewToken>0) {controller!.StopViewControl(slot,s.ViewToken);s.ViewToken=0;}
+        if (f.Applied > 0)
+        {
+            string name = learningBots.GetValueOrDefault(slot, $"BOT {slot}");
+            lastLearning = $"{name} · {f.Applied} 帧 · 平均位置偏差 {f.PositionError/f.Applied:F1} · 视角偏差 {f.AngleError/f.Applied:F1}° · {reason}";
+            if (f.FromSpawn) lastSpawnLearning = lastLearning;
+            Logger.LogInformation("[Studio Learning] {Result}", lastLearning);
+            if (f.FromSpawn && Utilities.GetPlayerFromSlot(0) is { IsBot:false } host &&
+                Utilities.GetPlayerFromSlot(slot)?.TeamNum == host.TeamNum)
+                host.PrintToChat("[Studio] " + lastLearning);
+        }
+        learningBots.Remove(slot);
         s.Follow=null;
         s.NextRoute=Server.CurrentTime+0.55f;
     }
@@ -56,15 +81,20 @@ public sealed partial class BotCrosshair
     {
         if(s.Follow==null)
         {
-            if(now<s.NextRoute) return false;
+            if(!spawn.HasValue && now<s.NextRoute) return false;
             s.NextRoute=now+0.24f;
             if((spawn ?? routes.Match(pos,goal,gun,ReadView(pawn))) is not {} entry) return false;
             StopActions(slot,s);
             StopWalking(slot,s);
-            s.View=ReadView(pawn);
+            StopOpeningRun(slot,s);
+            StopTravelRun(slot,s);
+            StopFollowingSteps(slot,s);
+            UnlockKnife(slot,s);
+            s.View=spawn.HasValue ? spawn.Value.Run.Frames[spawn.Value.Index].View : ReadView(pawn);
             s.Velocity=Vector2.Zero;
             s.Follow=new(entry,goal,now) { FromSpawn=spawn.HasValue };
             routeStarts++;
+            LogLearning(slot,s.Follow);
         }
         var f=s.Follow;
         var frames=f.Run.Frames;
@@ -78,12 +108,18 @@ public sealed partial class BotCrosshair
         var k=frames[f.Index];
         var error=k.Pos-pos;
         if(f.Index+1==frames.Length || (!f.FromSpawn && k.Gun!=RecordedRoutes.Weapon(gun)) || error.LengthSquared()>62*62 ||
-            MathF.Abs(error.Z)>36 || bot.IsStuck || bot.IsOpeningDoor)
-        { LeaveRoute(slot,s);return false; }
+            MathF.Abs(error.Z)>36 || (!f.FromSpawn && bot.IsStuck) || bot.IsOpeningDoor)
+        {
+            string reason = f.Index+1==frames.Length ? "录制结束" :
+                bot.IsOpeningDoor ? "正在开门" : !f.FromSpawn && bot.IsStuck ? "原生导航报告卡住" :
+                !f.FromSpawn && k.Gun!=RecordedRoutes.Weapon(gun) ? "武器变化" : $"位置偏差 {error.Length():F1}";
+            LeaveRoute(slot,s,reason);
+            return false;
+        }
         if (f.FromSpawn && k.Gun != f.LastWeapon)
         {
             f.LastWeapon = k.Gun;
-            if (RecordedRoutes.Weapon(gun) != k.Gun && WeaponAvailable(pawn,k.Gun))
+            if (k.Gun is not (43 or 44 or 45 or 46 or 47 or 48) && RecordedRoutes.Weapon(gun) != k.Gun && WeaponAvailable(pawn,k.Gun))
                 controller!.SwitchBotWeapon(slot,k.Gun);
         }
         if (!f.FromSpawn && Vector3.DistanceSquared(f.Goal, goal) > 96 * 96)
@@ -101,7 +137,7 @@ public sealed partial class BotCrosshair
         var view=new Aim(float.Lerp(k.View.Pitch,next.View.Pitch,fraction),Aim.Wrap(k.View.Yaw + Aim.Wrap(next.View.Yaw-k.View.Yaw)*fraction));
         // Ease into a clip from the bot's current view. Once aligned, keep the recorded angle.
         var delta=s.View.OffsetTo(view);
-        s.View=delta.Length()<Math.Max(4,dt*500) ? view : s.View.Advance(view,dt,false,ref s.Velocity);
+        s.View=f.FromSpawn || delta.Length()<Math.Max(4,dt*500) ? view : s.View.Advance(view,dt,false,ref s.Velocity);
         SetNativeView(bot,s.View);
         ApplyView(slot,s);
         if(s.ViewToken<=0) {LeaveRoute(slot,s);return false;}
@@ -132,6 +168,9 @@ public sealed partial class BotCrosshair
             if((mask & ~f.Held & (ulong)PlayerButtons.Jump)!=0 && f.Buttons>0) routeJumps++;
             f.Held=mask;f.Renew=now+0.12f;
         }
+        f.Applied++;
+        f.PositionError += error.Length();
+        f.AngleError += ReadView(pawn).OffsetTo(k.View).Length();
         if (f.FromSpawn) spawnTicks++;
         routeTicks++;
         return true;

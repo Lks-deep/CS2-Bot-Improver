@@ -21,7 +21,7 @@ public sealed partial class BotCrosshair
         if (!upstreamModesPending) return;
         upstreamModesPending = false;
         Server.ExecuteCommand($"bot_aim {AimModes[studio.Value("AimMode")]}");
-        Server.ExecuteCommand($"bot_nades {UtilityModes[studio.Value("UtilityMode")]}");
+        Server.ExecuteCommand($"bot_nades {UtilityModes[studio.Allows("LongUtility") ? studio.Value("UtilityMode") : 0]}");
     }
 
     private void TuneProfile(int slot)

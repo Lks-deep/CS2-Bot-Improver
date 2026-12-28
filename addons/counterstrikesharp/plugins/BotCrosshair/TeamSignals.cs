@@ -185,7 +185,7 @@ public sealed partial class BotCrosshair
     // lineup, inventory and cooldown rules. The witness keeps watching the entry.
     private void SupportWithUtility(int witness, Vector3 contact, float now)
     {
-        if (!studio.Allows("Support") || planted || moveTo == null || studio.Value("UtilityMode") == 0 || now < nextDefenseCheck) return;
+        if (!studio.Allows("LongUtility") || !studio.Allows("Support") || planted || moveTo == null || studio.Value("UtilityMode") == 0 || now < nextDefenseCheck) return;
         nextDefenseCheck = now + 0.4f;
         string? lane = Dust2.Callout(contact);
         (Vector3 stand, int weapon) = lane switch

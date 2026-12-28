@@ -22,6 +22,7 @@ internal static class HabitChecks
             var routes = RecordedRoutes.Load(folder,"de_dust2");
             var role = new OpeningRoute("entry",new(460,0,0));
             var match = routes.FromSpawn(2,new(5,0,0),role);
+            Check(routes.AtSpawn(2,new(5,0,0))?.Run.Frames.Length == 140 && routes.AtSpawn(3,new()) == null, "Real spawn route available even with a different planned lane");
             Check(match?.Run.Frames[^1].View.Yaw == 139, "Spawn sample retains weapon change and stationary view");
             Check(routes.FromSpawn(3,new(),role)==null && routes.FromSpawn(2,new(50,0,0),role)==null &&
                 routes.FromSpawn(2,new(),role with {Target=new(0,500,0)})==null,"Reject other side, spawn and lane");
