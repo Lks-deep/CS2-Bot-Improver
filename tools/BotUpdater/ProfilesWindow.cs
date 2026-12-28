@@ -41,7 +41,7 @@ namespace BotUpdater
             inspect = new CheckBox { Text = "刀具检视" }, peeks = new CheckBox { Text = "小身位试探 / 大拉 / 蹲拉" },
             spin = new CheckBox { Text = "持刀迎面遇敌时旋转跳" }, run = new CheckBox { Text = "跑刀赶路" };
         private const string PlayerLabel = "玩家（本机房主）";
-        private readonly CheckBox playerSkins = new CheckBox { Text = "启用我的饰品（本机房主）" };
+        private readonly CheckBox playerSkins = new CheckBox { Text = "启用我的饰品（本机房）" };
         private readonly CheckBox defaultWeapons = new CheckBox { Text = "未设置的枪用默认外观" };
         private const string NoneLabel = "无（游戏默认）";
         private readonly ListBox weaponList = new ListBox();
@@ -148,7 +148,11 @@ namespace BotUpdater
             Put(loadout,defaultWeapons,263,450,218,28);
             ButtonAt(loadout,"全部随机",485,450,94,28,delegate { ResetAppearance(false); });
             ButtonAt(loadout,"全部默认",586,450,96,28,delegate { ResetAppearance(true); });
-            playerSkins.Checked = value.LocalPlayerSkins;
+            playerSkins.Checked = value.LocalPlayerSkins || player;
+            playerSkins.CheckedChanged += delegate {
+                if (profiles.SelectedIndex==1)
+                    save.Text = playerSkins.Checked ? "保存并启用饰品" : "保存并停用饰品";
+            };
             Put(loadout,new Label { Text="贴纸留空随机，最多填 5 个 ID，用英文逗号分隔。枪械逐把点「应用武器设置」。", AutoSize=false },20,482,670,36);
             Put(habits,warmup,26,27,350,30); Put(habits,inspect,26,65,350,30);
             Put(habits,run,26,103,350,30); Put(habits,peeks,26,141,350,30);
@@ -184,11 +188,16 @@ namespace BotUpdater
                 glovePaint.Enabled = Id(glove) != Loadout.None;
             };
             weapon.SelectedIndexChanged += delegate { FillPaint(weaponPaint,weapons,Id(weapon)); if (editing != null) SelectWeaponPaint(); };
-            profiles.SelectedIndexChanged += delegate { if (!loading) SwitchProfile(); };
+            profiles.SelectedIndexChanged += delegate {
+                if (!loading) SwitchProfile();
+                save.Text = profiles.SelectedIndex==1 ?
+                    (playerSkins.Checked ? "保存并启用饰品" : "保存并停用饰品") : "保存设置";
+            };
             save.Click += delegate { Save(); };
             gift.Checked=value.KnifeDrop; warmup.Checked=value.Warmup; inspect.Checked=value.Inspect; peeks.Checked=value.Peeks;
             spin.Checked=value.SpinJump; run.Checked=value.RunWithKnife; key.SelectedItem=value.DropKey;
             RefreshProfiles(player ? PlayerLabel : null);
+            if (player) save.Text=playerSkins.Checked ? "保存并启用饰品" : "保存并停用饰品";
         }
 
         private static void Put(Control parent, Control control, int x, int y, int w, int h)

@@ -3,6 +3,7 @@ using BotControllerApi;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
+using Vector = CounterStrikeSharp.API.Modules.Utils.Vector;
 
 namespace BotCrosshair;
 
@@ -180,7 +181,7 @@ public sealed partial class BotCrosshair
         if (now < order.NextRequest) return focus;
         if (order.LegDeadline > 0 && (now >= order.LegDeadline || order.Retake && timeLeft < 12)) order.Via.Clear();
         while (order.Via.TryPeek(out var leg) && OpeningRoute.Reached(pos, leg)) order.Via.Dequeue();
-        order.NextRequest = now + (order.Rotation ? 0.18f : 0.15f);
+        order.NextRequest = now + (order.Rotation ? 0.65f : 0.55f);
         if (!OrderMove(bot, order.Via.TryPeek(out var next) ? next : order.Target)) return null;
         EndOpening(slot, state);
         if (!order.Called)
@@ -239,18 +240,22 @@ public sealed partial class BotCrosshair
     private void TryJumpCheck(int slot, State state, CCSPlayerPawn pawn, Vector3 position, Vector3 motion,
         bool grounded, float now, bool danger)
     {
-        if (!dust2 || openingStarted == 0 || now - openingStarted > 9f) return;
+        if (!dust2 || openingStarted == 0) return;
         bool ct = pawn.TeamNum == 3;
         if (!studio.Allows("Jump")) return;
         if (state.JumpReportAt > 0 && !grounded) state.JumpAirborne = true;
         if (state.JumpReportAt > 0 && now >= state.JumpReportAt)
         {
+            if (state.ActionButton > 0) controller!.CancelUsercmdInjection(slot,state.ActionButton);
+            state.ActionButton = 0;
             state.JumpReportAt = 0;
             if (studio.Allows("Report") && state.JumpAirborne && !state.JumpSawEnemy && !danger)
                 SayFor(pawn.TeamNum, slot, ct ? "刚跳看暗道，暂时没看到人。" : "刚跳看中路，暂时没看到人。");
             return;
         }
-        if (danger || !grounded || pawn.IsScoped || state.Action != 0 || state.OpeningWaiting ||
+        if (now - openingStarted > 9f || state.JumpReportAt > 0 || danger || !grounded || pawn.IsScoped || pawn.ViewOffset.Z < 55 ||
+            pawn.Bot is not { IsCrouching:false } || state.ActionButton > 0 ||
+            state.Action != 0 || state.OpeningWaiting ||
             jumpTeams.Contains(pawn.TeamNum)) return;
         bool lane = ct
             ? position.X is > -545 and < -185 && position.Y is > 2075 and < 2270 &&
@@ -263,6 +268,12 @@ public sealed partial class BotCrosshair
         Vector3 viewPoint = ct ? new(-435, 510, 60) : new(-465, 1180, -23);
         Aim angle = Aim.Toward(viewPoint - position);
         if (MathF.Abs(ReadView(pawn).OffsetTo(angle).Y) > 38f) return;
+        // A jump-look must reveal a sightline that standing cannot see.
+        Vector3 eye = position + Vector3.UnitZ * pawn.ViewOffset.Z;
+        var destination = new Vector(viewPoint.X,viewPoint.Y,viewPoint.Z);
+        float groundView = Trace.TraceEndShape(new Vector(eye.X,eye.Y,eye.Z),destination,pawn,World).Fraction;
+        float jumpView = Trace.TraceEndShape(new Vector(eye.X,eye.Y,eye.Z+56),destination,pawn,World).Fraction;
+        if (groundView >= 0.96f || jumpView < 0.96f) return;
         state.ActionButton = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Jump, 75);
         if (state.ActionButton <= 0) return;
         jumpTeams.Add(pawn.TeamNum);

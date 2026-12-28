@@ -105,10 +105,19 @@ internal static class Dust2
         return null;
     }
 
-    private static readonly Vector3[] LongAngles = [new(1245,1744,66), new(1070,2179,70)];
-    private static readonly Vector3[] ShortAngles = [new(350,2000,161), new(440,2170,162)];
+    private static readonly Vector3[] LongAngles = [new(1245,1744,66), new(1070,2179,70), new(1267,2042,67)];
+    private static readonly Vector3[] ShortAngles = [new(350,2000,161), new(440,2170,162), new(317,1787,150)];
 
     public static bool NearSite(Vector3 position, bool siteA) => AttackLane(position) == siteA;
+
+    public static bool ClearHeadLine(Vector3 eye,Vector3 target,Func<Vector3,bool> visible)
+    {
+        Vector3 delta = target-eye;
+        float horizontal = new Vector2(delta.X,delta.Y).Length();
+        if (horizontal < 96 || horizontal > 1800) return false;
+        float pitch = Aim.Toward(delta).Pitch;
+        return pitch is >= -28 and <= 28 && visible(target);
+    }
 
     public static Vector3? GuardWatch(bool a, bool alternate, Func<Vector3, bool> visible)
     {

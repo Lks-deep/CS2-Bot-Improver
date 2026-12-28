@@ -49,7 +49,10 @@ internal static class Corners
                 wallDepth = depth;
             }
         }
-        float angle = wall * MathF.PI / 180f;
-        return eye + new Vector3(MathF.Cos(angle), MathF.Sin(angle), 0f) * wallDepth;
+        // Put the crosshair just on the open side of the edge.
+        // Aiming at the last blocked ray points straight into the wall.
+        float angle = (opening + MathF.Sign(opening-wall)*1.25f) * MathF.PI / 180f;
+        Vector3 point = eye + new Vector3(MathF.Cos(angle),MathF.Sin(angle),0f) * (wallDepth+16f);
+        return trace(point)>=0.98f ? point : null;
     }
 }

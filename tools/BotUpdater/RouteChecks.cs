@@ -298,7 +298,12 @@ internal static class RouteChecks
         Expect(Routes.Decide(false, 2, new(10, 20, 0), east, new(250, 20, 0), null, 0).Draw,
             "Other maps: draw as the destination approaches");
         var edge = Corners.Find(new(0, 0, 62), 0, p => p.Y / p.X < 0.2f ? 160f / p.X : 1f);
-        Expect(edge.HasValue && Math.Abs(edge.Value.Y - 32) < 2, "Refine the expected wall edge");
+        Expect(edge.HasValue && edge.Value.Y/edge.Value.X >= 0.2f && edge.Value.Y/edge.Value.X < 0.26f,
+            "Keep the refined crosshair on the open side of the wall edge");
+        Expect(Dust2.ClearHeadLine(new(0,0,64),new(500,0,64),_=>true) &&
+            !Dust2.ClearHeadLine(new(0,0,64),new(500,0,64),_=>false) &&
+            !Dust2.ClearHeadLine(new(0,0,64),new(30,0,64),_=>true) &&
+            !Dust2.ClearHeadLine(new(0,0,64),new(100,0,350),_=>true),"Guard rejects walls, nearby objects and sky angles");
         var unrelated = Corners.Find(new(0, 0, 62), 0, p => p.Y / p.X < 0.85f ? 160f / p.X : 1f);
         Expect(!unrelated.HasValue, "Ignore unrelated side opening");
     }

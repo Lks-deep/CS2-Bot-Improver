@@ -33,6 +33,17 @@ public sealed partial class BotRandomizerPlugin
         AddCommandListener("say_team", ChatKnife);
         RegisterListener<Listeners.OnMapEnd>(ResetDrops);
         RegisterListener<Listeners.OnMapStart>(_ => ReloadStudio());
+        AddCommand("css_studioskins", "Show local player cosmetic status", (p,info) =>
+        {
+            if (p is not { IsValid:true, IsBot:false, Slot:0 } || !localPractice) return;
+            if (!studio.LocalPlayerSkins) { info.ReplyToCommand("玩家饰品尚未启用。打开玩家饰品页，点击保存并启用饰品。"); return; }
+            if (p.PlayerPawn.Value is not { IsValid:true } pawn || !p.PawnIsAlive)
+            { info.ReplyToCommand("玩家饰品已启用，等待存活出生。"); return; }
+            if (!_states.TryGet(p.Slot,out var state))
+            { info.ReplyToCommand("玩家饰品已启用，但当前未创建档案。请观察下次出生。"); return; }
+            var knife = PlayerKnife(pawn);
+            info.ReplyToCommand($"玩家饰品已启用。刀具：计划 {state.Loadout.Knife.DefIndex}，实际 {knife?.AttributeManager.Item.ItemDefinitionIndex ?? 0}；手套：计划 {state.Loadout.Glove.DefIndex}，实际 {pawn.EconGloves.ItemDefinitionIndex}。");
+        });
         AddCommand("css_studiogifts", "Show local round knife delivery status", (_, info) => info.ReplyToCommand(giftStatus));
         RegisterEventHandler<EventRoundStart>((_, _) =>
         {
@@ -84,7 +95,7 @@ public sealed partial class BotRandomizerPlugin
             studio = StudioSettings.Load(SettingsFile);
             settingsChanged = stamp;
             foreach (var state in _states.States) _pendingRerolls.Add(state.Slot);
-            Logger.LogInformation("[Bot Studio] Loaded {Profiles} custom profiles", studio.Profiles.Count);
+            Logger.LogInformation("[Bot Studio] Loaded {Profiles} custom profiles; local player cosmetics {Enabled}", studio.Profiles.Count, studio.LocalPlayerSkins);
         }
         catch (Exception ex)
         {

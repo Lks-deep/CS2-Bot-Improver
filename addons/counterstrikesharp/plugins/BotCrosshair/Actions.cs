@@ -243,7 +243,7 @@ public sealed partial class BotCrosshair
         else feints++;
     }
 
-    private bool UpdateActions(int slot, State state, CCSBot bot, float now, bool danger, Route route)
+    private bool UpdateActions(int slot, State state, CCSBot bot, float now, bool danger, Route route, bool grounded)
     {
         if (studio.Allows("Inspect") && studio.Inspect && state.InspectAt > 0 && now >= state.InspectAt)
         {
@@ -253,7 +253,7 @@ public sealed partial class BotCrosshair
         }
         if (state.Action == Peek)
         {
-            if (!studio.Peeks || danger || route.Hurry || now >= state.ActionEnd || bot.EyeAnglesUnderPathFinderControl)
+            if (!studio.Peeks || !grounded || danger || route.Hurry || now >= state.ActionEnd || bot.EyeAnglesUnderPathFinderControl)
             {
                 StopActions(slot, state);
                 return false;
@@ -266,7 +266,7 @@ public sealed partial class BotCrosshair
             }
             else if ((state.Repeek || state.ActionEnd - state.ActionStart < 0.3f) && elapsed > 0.12f)
                 controller!.UpdateUsercmdMovement(slot, state.MoveToken, 0, -state.PeekSide * 0.43f);
-            if (studio.Allows("DuckPeek") && elapsed > 0.12f && state.ActionButton == 0)
+            if (studio.Allows("DuckPeek") && grounded && state.JumpReportAt == 0 && elapsed > 0.12f && state.ActionButton == 0)
                 state.ActionButton = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 100);
             state.View = SmoothAim(state, state.ActionView, Server.TickInterval, true);
             SetNativeView(bot, state.View);
@@ -274,7 +274,7 @@ public sealed partial class BotCrosshair
         }
         if (state.Action == Shoulder)
         {
-            if (!studio.Peeks || danger || now >= state.ActionEnd || bot.EyeAnglesUnderPathFinderControl)
+            if (!studio.Peeks || !grounded || danger || now >= state.ActionEnd || bot.EyeAnglesUnderPathFinderControl)
             {
                 StopActions(slot, state);
                 return false;
@@ -308,7 +308,7 @@ public sealed partial class BotCrosshair
     {
         if (!studio.Allows("Spin") || !studio.SpinJump || (controller!.GetWeaponLock(slot) != LockTarget.None && state.KnifeToken <= 0) ||
             weapon.VData?.GearSlot != gear_slot_t.GEAR_SLOT_KNIFE || FindGun(pawn)<=0 ||
-            movement.Length()<130 || pawn.GroundEntity?.IsValid!=true || now<state.NextAction ||
+            movement.Length()<130 || pawn.ViewOffset.Z < 55 || pawn.Bot?.IsCrouching == true || pawn.GroundEntity?.IsValid!=true || now<state.NextAction ||
             target.Length()>720 || Math.Abs(ReadView(pawn).OffsetTo(Aim.Toward(target)).Y)>55 ||
             Random.Shared.Next(100)>=studio.Value("SpinChance")) return false;
         var along=Vector3.Normalize(movement);

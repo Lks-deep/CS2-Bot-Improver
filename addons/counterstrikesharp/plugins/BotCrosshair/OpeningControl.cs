@@ -30,6 +30,8 @@ public sealed partial class BotCrosshair
         public float NextRequest;
         public float CheckProgressAt;
         public Vector3 LastPosition;
+        public Vector3? RequestedTarget;
+        public int StalledAttempts;
         public bool UtilityAttempted;
     }
 
@@ -187,8 +189,9 @@ public sealed partial class BotCrosshair
                     {
                         if (now >= assigned.NextRequest)
                         {
-                            assigned.NextRequest = now + 0.2f;
+                            assigned.NextRequest = now + 0.75f;
                             OrderMove(bot, at);
+                            assigned.RequestedTarget = at;
                         }
                         assigned.CheckProgressAt = 0;
                         bot.IsRunning = true;
@@ -221,23 +224,43 @@ public sealed partial class BotCrosshair
                 if (assigned.HoldUntil == 0) assigned.HoldUntil = now + MathF.Max(assigned.Team == 3 ? 13f : 2.5f, route.Pause);
                 state.OpeningWaiting = now < assigned.HoldUntil;
             }
-            if ((reached && !state.OpeningWaiting && !stage.HasValue) ||
-                (!initialRun && !state.OpeningWaiting && assigned.Started && assigned.CheckProgressAt > 0 && now >= assigned.CheckProgressAt &&
-                 Vector3.DistanceSquared(assigned.LastPosition, position) < 80f * 80f))
+            if (reached && !state.OpeningWaiting && !stage.HasValue)
             {
                 EndOpening(slot, state, assigned);
                 return false;
             }
-            if (now >= assigned.CheckProgressAt)
+            bool targetChanged = !assigned.RequestedTarget.HasValue ||
+                Vector3.DistanceSquared(assigned.RequestedTarget.Value,target)>48*48;
+            if (targetChanged)
             {
-                assigned.CheckProgressAt = now + 1.8f;
+                assigned.StalledAttempts = 0;
+                assigned.CheckProgressAt = now + 2.2f;
                 assigned.LastPosition = position;
             }
-            if (!bot.IsOpeningDoor && now >= assigned.NextRequest)
+            bool needsRecovery = false;
+            if (now >= assigned.CheckProgressAt)
             {
-                // Native behavior can replace its destination while the opener is active.
-                assigned.NextRequest = now + 0.1f;
-                if (OrderMove(bot, target) && !assigned.Started)
+                bool stalled = !state.OpeningWaiting && assigned.Started && !bot.IsOpeningDoor &&
+                    Vector3.DistanceSquared(assigned.LastPosition,position)<36*36;
+                assigned.StalledAttempts = stalled ? assigned.StalledAttempts+1 : 0;
+                assigned.CheckProgressAt = now + 2.2f;
+                assigned.LastPosition = position;
+                needsRecovery = stalled;
+                if (assigned.StalledAttempts >= 3)
+                {
+                    EndOpening(slot,state,assigned);
+                    return false;
+                }
+            }
+            // Reuse the current navigation path until a waypoint changes, the
+            // engine replaces the destination, or movement actually stalls.
+            bool goalChanged = Vector3.DistanceSquared(Position(bot.GoalPosition),target)>130*130;
+            if (!bot.IsOpeningDoor && now >= assigned.NextRequest && (targetChanged || goalChanged || needsRecovery))
+            {
+                assigned.NextRequest = now + 0.75f;
+                bool moved = OrderMove(bot,target);
+                if (moved) assigned.RequestedTarget = target;
+                if (moved && !assigned.Started)
                 {
                     openingRoutes++;
                     assigned.Started = true;
