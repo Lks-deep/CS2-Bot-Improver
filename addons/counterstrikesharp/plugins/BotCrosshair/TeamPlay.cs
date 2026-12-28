@@ -108,10 +108,10 @@ public sealed partial class BotCrosshair
                     reports.ObserveCtRadar(enemy.Handle, Position(where), now);
                 }
         }
-        if (dust2 && moveTo != null) CoordinateAttackers(active, now, plantPosition);
+        if (studio.Allows("Attack") && dust2 && moveTo != null) CoordinateAttackers(active, now, plantPosition);
         UpdateIntentChat(active,now);
-        if (!planted || plantPosition.HasValue) AssignRotations(active, now, plantPosition);
-        if (!dust2 || splitCalled || planted || moveTo == null || liveCt != 2 ||
+        if (studio.Allows("Rotate") && (!planted || plantPosition.HasValue)) AssignRotations(active, now, plantPosition);
+        if (!studio.Allows("Split") || !dust2 || splitCalled || planted || moveTo == null || liveCt != 2 ||
             openingStarted == 0 || now - openingStarted < 14f) return;
 
         var cts = active.Where(p => p.TeamNum == 3).ToArray();
@@ -136,7 +136,7 @@ public sealed partial class BotCrosshair
 
     private void ConsiderTrade(CCSPlayerController victim, CCSPlayerController? attacker, bool hurt = false)
     {
-        if (!enabled || !mapReady || !dust2 || frozen || moveTo == null || attacker is not { IsValid: true, TeamNum: 2 or 3 } ||
+        if (!studio.Allows("Trade") || !enabled || !mapReady || !dust2 || frozen || moveTo == null || attacker is not { IsValid: true, TeamNum: 2 or 3 } ||
             attacker.TeamNum == victim.TeamNum || victim.PlayerPawn.Value?.AbsOrigin is not { } origin) return;
         byte team = victim.TeamNum;
         float now = Server.CurrentTime;
@@ -202,7 +202,7 @@ public sealed partial class BotCrosshair
         foreach (byte team in new byte[] { 2, 3 })
         {
             if (reports.NextCall(team, now) is not { } call) continue;
-            SayFor(team, call.Slot, call.Text);
+            if (studio.Allows("Report")) SayFor(team, call.Slot, call.Text);
             contactChats++;
         }
     }
@@ -241,11 +241,12 @@ public sealed partial class BotCrosshair
     {
         if (!dust2 || openingStarted == 0 || now - openingStarted > 9f) return;
         bool ct = pawn.TeamNum == 3;
+        if (!studio.Allows("Jump")) return;
         if (state.JumpReportAt > 0 && !grounded) state.JumpAirborne = true;
         if (state.JumpReportAt > 0 && now >= state.JumpReportAt)
         {
             state.JumpReportAt = 0;
-            if (state.JumpAirborne && !state.JumpSawEnemy && !danger)
+            if (studio.Allows("Report") && state.JumpAirborne && !state.JumpSawEnemy && !danger)
                 SayFor(pawn.TeamNum, slot, ct ? "刚跳看暗道，暂时没看到人。" : "刚跳看中路，暂时没看到人。");
             return;
         }

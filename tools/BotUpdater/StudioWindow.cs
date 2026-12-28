@@ -14,8 +14,8 @@ using Timer = System.Windows.Forms.Timer;
 [assembly: System.Reflection.AssemblyTitle("CS2 Bot Studio 2.0")]
 [assembly: System.Reflection.AssemblyProduct("CS2 Bot Studio")]
 [assembly: System.Reflection.AssemblyCompany("Lks-deep")]
-[assembly: System.Reflection.AssemblyVersion("2.13.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.13.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.14.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.14.0.0")]
 
 namespace BotUpdater
 {
@@ -151,6 +151,14 @@ namespace BotUpdater
             habits.Click += delegate { try { using (var window = new HabitWindow(game)) window.ShowDialog(this); }
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, "操作学习"); } };
             StudioTheme.Put(rail, habits, 14, 421, 182, 43);
+            var rules = RailButton("人机行为规则");
+            rules.Click += delegate {
+                try {
+                    InstallerForGame().Installed();
+                    using (var window = new RulesWindow(game)) window.ShowDialog(this);
+                } catch (Exception ex) { MessageBox.Show(this, ex.Message, "人机行为规则"); }
+            };
+            StudioTheme.Put(rail, rules, 14, 473, 182, 43);
             var credits = new LinkLabel { Text = "上游项目  /  ed0ard", LinkColor = StudioTheme.Muted,
                 VisitedLinkColor = StudioTheme.Muted, ActiveLinkColor = StudioTheme.Accent };
             credits.LinkClicked += delegate { Process.Start("https://github.com/ed0ard/CS2-Bot-Improver"); };

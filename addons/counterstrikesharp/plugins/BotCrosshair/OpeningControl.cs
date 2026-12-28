@@ -46,7 +46,7 @@ public sealed partial class BotCrosshair
 
     private void ChoosePlans()
     {
-        if (!dust2 || roundPlans.Count != 0 || Utilities.GetGameRules()?.WarmupPeriod == true) return;
+        if (!studio.Allows("Plans") || !dust2 || roundPlans.Count != 0 || Utilities.GetGameRules()?.WarmupPeriod == true) return;
         var players = BotStudio.GameRoster.Players().Where(p => p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 }).ToArray();
         foreach (var team in players.GroupBy(p => p.TeamNum))
         {
@@ -97,7 +97,7 @@ public sealed partial class BotCrosshair
         openingPending = false;
         if (Utilities.GetGameRules()?.WarmupPeriod == true) return;
         openingStarted = Server.CurrentTime;
-        if (moveTo == null) return;
+        if (!studio.Allows("Plans") || moveTo == null) return;
         ChoosePlans();
 
         var teams = BotStudio.GameRoster.Players().Where(EligibleBot).GroupBy(p => p.TeamNum);
@@ -110,11 +110,11 @@ public sealed partial class BotCrosshair
             var assigned = DustOpenings.Assign(team.Key, plan, players.Values.Select(p =>
                 new OpeningSpawn(p.Slot, Position(p.PlayerPawn.Value!.AbsOrigin!))),
                 Seconds("OpeningHold"), Seconds("DelayedAttack"), Random.Shared);
-            if ((plan is DustPlan.Long or DustPlan.SplitA || team.Key == 2 && plan == DustPlan.Default && players.Count >= 4) && studio.Value("UtilityMode") > 0)
+            if ((plan is DustPlan.Long or DustPlan.SplitA || team.Key == 2 && plan == DustPlan.Default && players.Count >= 4) && studio.Allows("LongUtility") && studio.Value("UtilityMode") > 0)
                 DustOpenings.AssignLongUtility(assigned, team.Key, (slot, def) =>
                     (plan != DustPlan.SplitA || assigned[slot].Name == "控中路" && def == 43) &&
                     HasWeapon(players[slot].PlayerPawn.Value!, def),
-                    slot => studio.ApplyHabits && routes.FromSpawn(team.Key, Position(players[slot].PlayerPawn.Value!.AbsOrigin!),
+                    slot => studio.ApplyHabits && studio.Allows("Spawn") && routes.FromSpawn(team.Key, Position(players[slot].PlayerPawn.Value!.AbsOrigin!),
                         team.Key == 2 ? DustOpenings.LongFlash : DustOpenings.CtLongFlash).HasValue);
             if (team.Key == 2 && plan == DustPlan.Default)
             {
@@ -126,7 +126,7 @@ public sealed partial class BotCrosshair
             {
                 var pawn = players[entry.Key].PlayerPawn.Value!;
                 var job = new OpeningAssignment(entry.Value, pawn.Handle, team.Key);
-                if (studio.ApplyHabits) job.Sample = routes.FromSpawn(team.Key, Position(pawn.AbsOrigin!), entry.Value);
+                if (studio.ApplyHabits && studio.Allows("Spawn")) job.Sample = routes.FromSpawn(team.Key, Position(pawn.AbsOrigin!), entry.Value);
                 openings.Add(entry.Key, job);
             }
             if (assigned.Count > 0)
@@ -144,7 +144,7 @@ public sealed partial class BotCrosshair
     {
         state.OpeningWaiting = false;
         state.OpeningQuiet = false;
-        if (openingStarted == 0 || state.OpeningEnded) return false;
+        if (!studio.Allows("Plans") || openingStarted == 0 || state.OpeningEnded) return false;
         if (openings.TryGetValue(slot, out var assigned) && assigned.Pawn != state.Pawn)
             assigned = null;
         if (now - openingStarted >= (assigned?.Route.Timeout ?? DustOpenings.Duration) && (assigned == null || now >= assigned.HoldUntil) || assigned?.Finished == true || planted)
@@ -233,7 +233,7 @@ public sealed partial class BotCrosshair
                 {
                     openingRoutes++;
                     assigned.Started = true;
-                    if (route.Call is { } message) SayFor(assigned.Team, slot, message);
+                    if (studio.Allows("PlanChat") && route.Call is { } message) SayFor(assigned.Team, slot, message);
                 }
             }
             if (state.OpeningWaiting)
@@ -253,6 +253,7 @@ public sealed partial class BotCrosshair
             EndOpening(slot, state, assigned);
             return false;
         }
+        if (!studio.Allows("OpeningRun")) return false;
         StopWalking(slot, state);
         if (state.OpeningRun == 0)
         {
@@ -301,7 +302,7 @@ public sealed partial class BotCrosshair
 
     private void AnnounceOpening()
     {
-        if (announceAt == 0 || Server.CurrentTime < announceAt) return;
+        if (!studio.Allows("PlanChat") || announceAt == 0 || Server.CurrentTime < announceAt) return;
         announceAt = 0;
         if (moveTo == null) return;
         var players = BotStudio.GameRoster.Players().Where(p => p.IsValid).ToArray();

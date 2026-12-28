@@ -1,4 +1,5 @@
 using BotControllerApi;
+using BotStudio;
 using BotCrosshair;
 using System.IO.Compression;
 using System.Text.Json;
@@ -42,6 +43,20 @@ internal static class HabitChecks
         string folder = Path.Combine(Path.GetTempPath(), "studio-habits-" + Guid.NewGuid().ToString("N"));
         try
         {
+            string config = Path.Combine(folder,"studio.json");
+            StudioSettings.SaveFile(config, "{}");
+            var old = StudioSettings.Load(config);
+            Check(old.Allows("Crouch") && old.Warmup,"Old settings retain freeze actions");
+            old.RemovedRules.Add("Crouch");
+            old.RemovedRules.Add("Rotate");
+            StudioSettings.SaveFile(config,StudioSettings.Serialize(old));
+            var savedRules = StudioSettings.Load(config);
+            Check(!savedRules.Allows("Crouch") && savedRules.Allows("Look") && !savedRules.Allows("Rotate"),
+                "Removing one freeze action preserves independent rules across loads");
+            savedRules.RemovedRules.Remove("Crouch");
+            StudioSettings.SaveFile(config,StudioSettings.Serialize(savedRules));
+            var restored = StudioSettings.Load(config);
+            Check(restored.Allows("Crouch") && !restored.Allows("Rotate"),"Restore only selected rule");
             var ticks = new ReplayTick[24];
             var cmds = new ReplayCommandFrame[24];
             for (int i = 0; i < ticks.Length; i++)

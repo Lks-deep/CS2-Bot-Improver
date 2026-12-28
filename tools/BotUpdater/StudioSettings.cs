@@ -49,6 +49,8 @@ namespace BotStudio
         public Dictionary<string, int> Tuning { get; set; }
         public bool KnifeDrop { get; set; }
         public string DropKey { get; set; }
+        public List<string> RemovedRules { get; set; }
+        public bool Allows(string rule) { return !RemovedRules.Contains(rule); }
         public bool Warmup { get; set; }
         public bool Inspect { get; set; }
         public bool Peeks { get; set; }
@@ -61,6 +63,7 @@ namespace BotStudio
             LocalPlayer = new Loadout();
             Profiles = new Dictionary<string, Loadout>(StringComparer.OrdinalIgnoreCase);
             Tuning = new Dictionary<string, int>();
+            RemovedRules = new List<string>();
             DropKey = "F7";
             KnifeDrop = Warmup = Inspect = Peeks = SpinJump = RunWithKnife = true;
         }
@@ -103,6 +106,7 @@ namespace BotStudio
             if (value == null || value.Profiles == null || value.Defaults == null ||
                 Array.IndexOf(Keys, value.DropKey) < 0) throw new InvalidDataException("设置内容无效。");
             value.Profiles = new Dictionary<string, Loadout>(value.Profiles, StringComparer.OrdinalIgnoreCase);
+            if (value.RemovedRules == null) value.RemovedRules = new List<string>();
             if (value.Tuning == null) value.Tuning = new Dictionary<string, int>();
             foreach (var profile in value.Profiles.Values) Validate(profile);
             Validate(value.Defaults);

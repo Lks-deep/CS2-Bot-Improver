@@ -37,7 +37,7 @@ namespace BotUpdater
         private readonly HashSet<int> stickerIds;
         private readonly TextBox name = new TextBox(), crosshair = new TextBox();
         private readonly ComboBox agentT = Combo(), agentCT = Combo();
-        private readonly CheckBox gift = new CheckBox { Text = "允许队友发刀" }, warmup = new CheckBox { Text = "开局切刀、切枪与蹲起" },
+        private readonly CheckBox gift = new CheckBox { Text = "允许队友发刀" }, warmup = new CheckBox { Text = "准备期动作总开关（详见人机行为规则）" },
             inspect = new CheckBox { Text = "刀具检视" }, peeks = new CheckBox { Text = "小身位试探 / 大拉 / 蹲拉" },
             spin = new CheckBox { Text = "持刀迎面遇敌时旋转跳" }, run = new CheckBox { Text = "跑刀赶路" };
         private const string PlayerLabel = "玩家（本机房主）";

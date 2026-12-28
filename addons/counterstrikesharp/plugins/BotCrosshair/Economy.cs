@@ -84,14 +84,14 @@ public sealed partial class BotCrosshair
             decidedEconomy = true;
             if (rules.TotalRoundsPlayed > 0 && now - freezeStart <= 0.85f)
                 foreach (var team in players.GroupBy(p => p.TeamNum))
-                    TryEco(team.Key, team.ToArray());
+                    if (studio.Allows("Eco")) TryEco(team.Key, team.ToArray());
         }
         if (now - freezeStart < 1.4f) return;
         foreach (var team in players.GroupBy(p => p.TeamNum))
         {
             if (team.Any(p => ecoLocks.ContainsKey(p.Slot))) continue;
-            TryBuyOpeningFlash(team.Key, team);
-            if (rules.TotalRoundsPlayed == 0) continue;
+            if (studio.Allows("LongUtility") && studio.Allows("Plans")) TryBuyOpeningFlash(team.Key, team);
+            if (!studio.Allows("Rifle") || rules.TotalRoundsPlayed == 0) continue;
             foreach (var buyer in team.Where(p => EligibleBot(p) && !donors.Contains(p.Slot) && CanReceiveOrder(p.Slot)))
             {
                 if (buyer.PlayerPawn.Value is not { AbsOrigin: { } origin } pawn || Primary(pawn) is not { } rifle) continue;

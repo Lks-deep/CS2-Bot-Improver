@@ -14,27 +14,79 @@ public sealed partial class BotCrosshair
     private float freezeStart;
     private const int Peek = 1, Spin = 2, Shoulder = 3;
     private int feints, widePeeks, spinJumps, spinAirborne, warmups, shoulderHolds, repeeks;
-    private enum WarmupHabit { Sway, Crouch, Switch, Inspect }
+    private enum WarmupHabit { Sway, Crouch, Switch, Inspect, Look, Idle }
     private readonly Dictionary<int, (uint Pawn, WarmupHabit Habit, float Start)> warmupActors = new();
-    private bool pickedWarmupActors;
-    private int winningTeam, celebrations;
+    private bool pickedWarmupActors, roundOver;
+    private int winningTeam, freezeSways, freezeLooks, freezeDucks;
+    private WarmupHabit? lastWarmupView;
 
     private void PickWarmupActors()
     {
         var roster = GameRoster.Players().ToArray();
         var humanTeams = roster.Where(p => !p.IsBot && p.TeamNum is 2 or 3).Select(p => p.TeamNum).ToHashSet();
-        var bots = roster.Where(p => EligibleBot(p) && (winningTeam == 0 || p.TeamNum == winningTeam))
-            .OrderByDescending(p => humanTeams.Contains(p.TeamNum)).ThenBy(_ => Random.Shared.Next())
-            .Take(Random.Shared.Next(1,3)).ToArray();
-        float start = Server.CurrentTime + 0.15f + Random.Shared.NextSingle() * 0.4f;
-        foreach (var bot in bots)
+        var bots = roster.Where(EligibleBot).OrderByDescending(p => humanTeams.Contains(p.TeamNum))
+            .ThenBy(_ => Random.Shared.Next()).ToArray();
+        if (bots.Length == 0) return;
+        pickedWarmupActors = true;
+        var choices = new List<WarmupHabit>();
+        if (studio.Allows("Sway")) choices.Add(WarmupHabit.Sway);
+        if (studio.Allows("Look")) choices.Add(WarmupHabit.Look);
+        if (studio.Allows("Crouch")) choices.Add(WarmupHabit.Crouch);
+        if (studio.Allows("Switch")) choices.Add(WarmupHabit.Switch);
+        if (studio.Inspect && studio.Allows("FreezeInspect")) choices.Add(WarmupHabit.Inspect);
+
+        if (choices.Count == 0 && studio.Allows("FreezeKnife"))
         {
-            var habit = winningTeam == 0 && bot != bots[0] ? (WarmupHabit)Random.Shared.Next(studio.Inspect ? 4 : 3) :
-                (Random.Shared.Next(2) == 0 ? WarmupHabit.Crouch : WarmupHabit.Sway);
-            warmupActors[bot.Slot] = (bot.PlayerPawn.Value!.EntityHandle.Raw, habit, start);
-            start += 1.45f + Random.Shared.NextSingle() * 0.38f;
+            var actor = bots[0];
+            warmupActors[actor.Slot] = (actor.PlayerPawn.Value!.EntityHandle.Raw, WarmupHabit.Idle, Server.CurrentTime);
+            return;
         }
-        pickedWarmupActors = bots.Length != 0;
+        // Give the first available interval to a visible head movement, even in short freezes.
+        float start = Server.CurrentTime + 0.05f;
+        foreach (var actor in bots)
+        {
+            var available = choices.Where(h => h != WarmupHabit.Look ||
+                roster.Any(p => p.TeamNum == actor.TeamNum && p.PawnIsAlive && p.Slot != actor.Slot &&
+                    p.PlayerPawn.Value?.AbsOrigin != null)).ToArray();
+            if (available.Length == 0) continue;
+            var view = available.Where(h => h is WarmupHabit.Look or WarmupHabit.Sway).ToArray();
+            var pool = warmupActors.Count == 0 && view.Length > 0 ? view : available;
+            var habit = pool[Random.Shared.Next(pool.Length)];
+            if (warmupActors.Count == 0 && view.Length > 0)
+            {
+                if (habit == lastWarmupView && view.Length > 1 && Random.Shared.Next(4) != 0)
+                    habit = view.First(h => h != lastWarmupView);
+                lastWarmupView = habit;
+            }
+            warmupActors[actor.Slot] = (actor.PlayerPawn.Value!.EntityHandle.Raw, habit, start);
+            choices.Remove(habit);
+            if (warmupActors.Count == 2 || choices.Count == 0) break;
+            start += 1.44f + Random.Shared.NextSingle() * 0.27f;
+        }
+    }
+
+    private static float EaseFreeze(float t)
+    {
+        t = Math.Clamp(t,0,1);
+        return t*t*(3-2*t);
+    }
+
+    private static Aim LookAtFriend(int slot, CCSPlayerPawn pawn, Aim initial, float elapsed)
+    {
+        if (pawn.AbsOrigin is not {} origin) return initial;
+        Vector3 at = Position(origin);
+        var angles = GameRoster.Players().Where(p => p.IsValid && p.Slot != slot && p.TeamNum == pawn.TeamNum &&
+            p.PawnIsAlive && p.PlayerPawn.Value?.AbsOrigin != null)
+            .Select(p => Position(p.PlayerPawn.Value!.AbsOrigin!) - at)
+            .Where(v => v.LengthSquared() is > 16*16 and < 650*650)
+            .Select(v => Aim.Wrap(Aim.Toward(v).Yaw-initial.Yaw))
+            .OrderBy(yaw => Math.Abs(yaw)).ToArray();
+        if (angles.Length == 0) return initial;
+        float first = angles.FirstOrDefault(yaw => Math.Abs(yaw)>12,angles[0]);
+        float second = angles.FirstOrDefault(yaw => Math.Abs(Aim.Wrap(yaw-first))>24,first);
+        float offset = first * EaseFreeze(elapsed / 0.32f) +
+            Aim.Wrap(second-first)*EaseFreeze((elapsed-0.55f)/0.36f);
+        return new(2f, Aim.Wrap(initial.Yaw+offset));
     }
 
     private void ReadSettings()
@@ -54,9 +106,9 @@ public sealed partial class BotCrosshair
     {
         if (controller == null || pawn.IsDefusing) return;
         float now = Server.CurrentTime;
-        if (winningTeam != 0 && pawn.TeamNum != winningTeam) return;
+        if (roundOver || !frozen) return;
         if (!warmupActors.TryGetValue(slot, out var act) || act.Pawn != pawn.EntityHandle.Raw ||
-            now < act.Start || now >= act.Start + 1.3f)
+            act.Habit == WarmupHabit.Idle || now < act.Start || now >= act.Start + 1.3f)
         {
             if (state.WarmupStep == 1)
             {
@@ -64,7 +116,7 @@ public sealed partial class BotCrosshair
                 StopActions(slot, state);
                 state.WarmupStep = 2;
             }
-            if (now >= freezeStart + slot % 5 * 0.09f) EquipKnife(slot, state, pawn, now);
+            if (now >= act.Start && studio.Allows("FreezeKnife")) EquipKnife(slot, state, pawn, now);
             return;
         }
         float elapsed = now - act.Start;
@@ -72,18 +124,12 @@ public sealed partial class BotCrosshair
         {
             state.ActionView = ReadView(pawn);
             state.ActionYaw = Random.Shared.Next(15, 43) * (Random.Shared.Next(2) == 0 ? -1 : 1);
-            if (winningTeam != 0 && act.Habit == WarmupHabit.Crouch && pawn.AbsOrigin is { } at)
-            {
-                var friend = GameRoster.Players().Where(p => p.TeamNum == winningTeam && p.Slot != slot && p.PawnIsAlive)
-                    .Select(p => p.PlayerPawn.Value?.AbsOrigin).Where(v => v != null)
-                    .OrderBy(v => Vector3.DistanceSquared(Position(v!), Position(at))).FirstOrDefault();
-                if (friend != null && Vector3.Distance(Position(friend), Position(at)) < 500)
-                    state.ActionYaw = Math.Clamp(Aim.Wrap(Aim.Toward(Position(friend) - Position(at)).Yaw - state.ActionView.Yaw), -85, 85);
-            }
             state.WarmupStep = 1;
             state.SwitchesLeft = 4;
             warmups++;
-            if (winningTeam != 0) celebrations++;
+            if (act.Habit == WarmupHabit.Sway) freezeSways++;
+            if (act.Habit == WarmupHabit.Look) freezeLooks++;
+            if (act.Habit == WarmupHabit.Crouch) freezeDucks++;
         }
         if (act.Habit == WarmupHabit.Switch)
         {
@@ -96,19 +142,24 @@ public sealed partial class BotCrosshair
             }
             return;
         }
-        EquipKnife(slot, state, pawn, now);
+        if (act.Habit == WarmupHabit.Inspect) EquipKnife(slot, state, pawn, now);
         if (act.Habit == WarmupHabit.Inspect)
         {
             if (elapsed > 0.25f && state.InspectButton == 0)
                 state.InspectButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Inspect, 90);
             return;
         }
-        float sweep = MathF.Sin(elapsed / 1.3f * MathF.PI * (winningTeam == 0 || act.Habit == WarmupHabit.Sway ? 2 : 1));
-        state.View = new(state.ActionView.Pitch, Aim.Wrap(state.ActionView.Yaw + state.ActionYaw * sweep));
+        if (act.Habit == WarmupHabit.Crouch)
+        {
+            if (elapsed >= 0.13f && state.ActionButton == 0)
+                state.ActionButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 360);
+            return;
+        }
+        float sweep = MathF.Sin(elapsed / 1.3f * MathF.Tau);
+        state.View = act.Habit == WarmupHabit.Look ? LookAtFriend(slot,pawn,state.ActionView,elapsed) :
+            new(state.ActionView.Pitch + sweep * 2, Aim.Wrap(state.ActionView.Yaw + state.ActionYaw * sweep));
         SetNativeView(bot,state.View);
         ApplyView(slot, state);
-        if (act.Habit == WarmupHabit.Crouch && elapsed >= 0.38f && state.ActionButton == 0)
-            state.ActionButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 230);
     }
 
     private void StartPeek(int slot, State state, CCSPlayerPawn pawn, Vector3 eye, Vector3 edge, Vector3 movement,
@@ -127,12 +178,12 @@ public sealed partial class BotCrosshair
             sign = -sign;
             if (trace(eye + side * sign * 96f) < 0.95f) return;
         }
-        bool wide = !deliberate && Random.Shared.Next(3) == 0;
+        bool wide = studio.Allows("Wide") && !deliberate && Random.Shared.Next(3) == 0;
         state.MoveToken = controller!.StartUsercmdMovement(slot, 0.34f, sign * (wide ? 0.92f : 0.65f));
         if (state.MoveToken <= 0) return;
         state.Action = Peek;
         state.ActionStart = now;
-        state.Repeek = !wide && !deliberate && Random.Shared.Next(3) == 0;
+        state.Repeek = studio.Allows("Repeat") && !wide && !deliberate && Random.Shared.Next(3) == 0;
         state.RepeekStarted = false;
         state.ActionEnd = now + (state.Repeek ? 0.62f : wide ? 0.38f : 0.28f);
         state.PeekSide = sign;
@@ -144,7 +195,7 @@ public sealed partial class BotCrosshair
 
     private bool UpdateActions(int slot, State state, CCSBot bot, float now, bool danger, Route route)
     {
-        if (studio.Inspect && state.InspectAt > 0 && now >= state.InspectAt)
+        if (studio.Allows("Inspect") && studio.Inspect && state.InspectAt > 0 && now >= state.InspectAt)
         {
             state.InspectAt = 0;
             if (!danger && state.KnifeToken > 0 && controller!.BotActiveWeaponDef(slot) == 9001)
@@ -165,7 +216,7 @@ public sealed partial class BotCrosshair
             }
             else if ((state.Repeek || state.ActionEnd - state.ActionStart < 0.3f) && elapsed > 0.12f)
                 controller!.UpdateUsercmdMovement(slot, state.MoveToken, 0, -state.PeekSide * 0.43f);
-            if (elapsed > 0.12f && state.ActionButton == 0)
+            if (studio.Allows("DuckPeek") && elapsed > 0.12f && state.ActionButton == 0)
                 state.ActionButton = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 100);
             state.View = SmoothAim(state, state.ActionView, Server.TickInterval, true);
             SetNativeView(bot, state.View);
@@ -192,7 +243,7 @@ public sealed partial class BotCrosshair
     {
         if (!state.SpinAirborne && pawn.AbsVelocity.Z > 60 && pawn.GroundEntity?.IsValid != true)
         { state.SpinAirborne = true; spinAirborne++; }
-        if (!studio.SpinJump || now >= state.ActionEnd)
+        if (!studio.Allows("Spin") || !studio.SpinJump || now >= state.ActionEnd)
         { StopView(slot,state,bot); StopActions(slot,state); return false; }
         float phase=Math.Clamp((now-state.ActionStart)/(state.ActionEnd-state.ActionStart),0,1);
         float angle=phase*MathF.PI*2;
@@ -205,7 +256,7 @@ public sealed partial class BotCrosshair
     private bool TryContactSpin(int slot,State state,CCSPlayerPawn pawn,Vector3 eye,Vector3 movement,Vector3 target,
         CCSWeaponBase weapon,float now,Func<Vector3,float> trace)
     {
-        if (!studio.SpinJump || (controller!.GetWeaponLock(slot) != LockTarget.None && state.KnifeToken <= 0) ||
+        if (!studio.Allows("Spin") || !studio.SpinJump || (controller!.GetWeaponLock(slot) != LockTarget.None && state.KnifeToken <= 0) ||
             weapon.VData?.GearSlot != gear_slot_t.GEAR_SLOT_KNIFE || FindGun(pawn)<=0 ||
             movement.Length()<130 || pawn.GroundEntity?.IsValid!=true || now<state.NextAction ||
             target.Length()>720 || Math.Abs(ReadView(pawn).OffsetTo(Aim.Toward(target)).Y)>55 ||

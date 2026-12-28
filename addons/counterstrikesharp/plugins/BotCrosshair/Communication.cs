@@ -23,8 +23,7 @@ public sealed partial class BotCrosshair
 
     private void ScheduleRoundChat()
     {
-        if (!enabled || !mapReady || winningTeam == 0 || Utilities.GetGameRules()?.WarmupPeriod == true) return;
-        roundLines.Enqueue(((byte)winningTeam,freezeStart + 0.6f));
+        if (!studio.Allows("Encourage") || !enabled || !mapReady || winningTeam == 0 || Utilities.GetGameRules()?.WarmupPeriod == true) return;
         roundLines.Enqueue(((byte)(5-winningTeam),freezeStart + 1.5f));
     }
 
@@ -35,7 +34,7 @@ public sealed partial class BotCrosshair
         var bot = BotStudio.GameRoster.Players().Where(p => p.IsValid && p.IsBot && !p.IsHLTV && p.TeamNum == line.Team)
             .OrderBy(_ => Random.Shared.Next()).FirstOrDefault();
         if (bot == null) return;
-        string[] lines = line.Team == winningTeam ? ["漂亮！","好，这分拿下了。","好配合，下一把继续。"] :
+        string[] lines =
             ["没事，下把一起打。","差一点，下一把来。","别急，还有下一分。"];
         SayFor(line.Team,bot.Slot,lines[Random.Shared.Next(lines.Length)]);
         roundChats++;
@@ -43,7 +42,7 @@ public sealed partial class BotCrosshair
 
     private void UpdateIntentChat(CCSPlayerController[] active, float now)
     {
-        if (openingStarted <= 0 || frozen || Utilities.GetGameRules()?.WarmupPeriod == true) return;
+        if (!studio.Allows("Intent") || openingStarted <= 0 || frozen || Utilities.GetGameRules()?.WarmupPeriod == true) return;
         for (byte team = 2; team <= 3; team++)
         {
             int count = team == 2 ? liveT : liveCt;

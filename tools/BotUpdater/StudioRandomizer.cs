@@ -287,7 +287,7 @@ public sealed partial class BotRandomizerPlugin
 
     private void GiveTeamKnives(bool log)
     {
-        if (studio.Value("AutoKnife") == 0 || _applicator == null)
+        if (!studio.Allows("ShareKnife") || studio.Value("AutoKnife") == 0 || _applicator == null)
         {
             giftStatus = "自动发刀已关闭或饰品组件未就绪";
             return;
@@ -331,7 +331,7 @@ public sealed partial class BotRandomizerPlugin
 
     private void RequestKnife(CCSPlayerController? player, CommandInfo info)
     {
-        if (!studio.KnifeDrop || player is not { IsValid: true, IsBot: false, PawnIsAlive: true } ||
+        if (!studio.Allows("RequestKnife") || !studio.KnifeDrop || player is not { IsValid: true, IsBot: false, PawnIsAlive: true } ||
             player.PlayerPawn.Value is not { IsValid: true, AbsOrigin: { } origin } pawn ||
             player.HasBeenControlledByPlayerThisRound || !IsPlayableTeam(player.TeamNum)) return;
         if (lastDrop.TryGetValue(player.Slot, out float last) && Server.CurrentTime - last < 3f)

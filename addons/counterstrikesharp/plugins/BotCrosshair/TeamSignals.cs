@@ -108,7 +108,7 @@ public sealed partial class BotCrosshair
             if (dust2 && now >= nextFootstepCall.GetValueOrDefault(team) && Dust2.Callout(point) is { } lane &&
                 reports.CountNear(team, point, now, 430, 1.5f) == 0)
             {
-                SayFor(team, listener.Slot, $"{lane}方向有{(shot ? "枪声" : "脚步")}。");
+                if (studio.Allows("Report")) SayFor(team, listener.Slot, $"{lane}方向有{(shot ? "枪声" : "脚步")}。");
                 nextFootstepCall[team] = now + 5f;
             }
         }
@@ -116,7 +116,7 @@ public sealed partial class BotCrosshair
 
     private void RespondToSiteLoss(CCSPlayerController victim, CCSPlayerController? attacker)
     {
-        if (!enabled || !mapReady || !dust2 || frozen || moveTo == null || planted || victim.TeamNum != 3 ||
+        if (!studio.Allows("Rotate") || !enabled || !mapReady || !dust2 || frozen || moveTo == null || planted || victim.TeamNum != 3 ||
             attacker is not { IsValid: true, TeamNum: 2 } || victim.PlayerPawn.Value?.AbsOrigin is not { } at) return;
         var active = BotStudio.GameRoster.Players().Where(p => p.PawnIsAlive && p.Slot != victim.Slot).ToArray();
         bool? site = Dust2.AttackLane(Position(at));
@@ -126,7 +126,7 @@ public sealed partial class BotCrosshair
 
     private bool FollowTeammateSteps(int slot, State state, byte team, Vector3 pos, float now, bool canRun, bool rotation = false)
     {
-        bool heard = canRun && (rotation || studio.Value("FriendlySteps") == 1 && footsteps.Values.Any(step =>
+        bool heard = studio.Allows("Steps") && canRun && (rotation || studio.Value("FriendlySteps") == 1 && footsteps.Values.Any(step =>
             step.Team == team && now - step.Time < 0.95f && MathF.Abs(step.Position.Z - pos.Z) < 105f &&
             Vector3.DistanceSquared(step.Position, pos) <= 445f * 445f));
         if (heard && state.FollowRun == 0)
@@ -148,7 +148,7 @@ public sealed partial class BotCrosshair
 
     private void NoticeUtility(CCSPlayerController? thrower, Vector3 point, string kind)
     {
-        if (!mapReady || !enabled || frozen || !dust2 || studio.Value("UtilityCalls") == 0 ||
+        if (!studio.Allows("UtilityCalls") || !mapReady || !enabled || frozen || !dust2 || studio.Value("UtilityCalls") == 0 ||
             thrower is not { IsValid: true, TeamNum: 2 or 3 }) return;
         string? lane = Dust2.Callout(point);
         string? site = lane switch
@@ -185,7 +185,7 @@ public sealed partial class BotCrosshair
     // lineup, inventory and cooldown rules. The witness keeps watching the entry.
     private void SupportWithUtility(int witness, Vector3 contact, float now)
     {
-        if (planted || moveTo == null || studio.Value("UtilityMode") == 0 || now < nextDefenseCheck) return;
+        if (!studio.Allows("Support") || planted || moveTo == null || studio.Value("UtilityMode") == 0 || now < nextDefenseCheck) return;
         nextDefenseCheck = now + 0.4f;
         string? lane = Dust2.Callout(contact);
         (Vector3 stand, int weapon) = lane switch
