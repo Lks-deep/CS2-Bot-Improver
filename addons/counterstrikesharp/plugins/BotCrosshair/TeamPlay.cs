@@ -172,14 +172,15 @@ public sealed partial class BotCrosshair
             retakeArrivals++;
             return null;
         }
-        if (localDanger && ((!order.Assist && !order.Rotation) || bot.IsAttacking || bot.IsEnemyVisible)) return null;
+        if (localDanger && ((!order.Assist && !order.Rotation) || bot.IsEnemyVisible ||
+            bot.IsAttacking && Recent(bot.LastSawEnemyTimestamp, now, 1f))) return null;
         Vector3? focus = !order.KnownFocus || (order.Rotation && Vector3.DistanceSquared(pos, order.Target) > 600f * 600f)
             ? null : order.Focus;
         if (OpeningRoute.Reached(pos, order.Target) && order.Called && (!order.Hold || order.Rotation || order.PostPlant || order.Entry)) return focus;
         if (now < order.NextRequest) return focus;
         if (order.LegDeadline > 0 && (now >= order.LegDeadline || order.Retake && timeLeft < 12)) order.Via.Clear();
         while (order.Via.TryPeek(out var leg) && OpeningRoute.Reached(pos, leg)) order.Via.Dequeue();
-        order.NextRequest = now + (order.Rotation ? 0.45f : 0.15f);
+        order.NextRequest = now + (order.Rotation ? 0.18f : 0.15f);
         if (!OrderMove(bot, order.Via.TryPeek(out var next) ? next : order.Target)) return null;
         EndOpening(slot, state);
         if (!order.Called)

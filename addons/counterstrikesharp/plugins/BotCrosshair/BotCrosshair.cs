@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.10.0";
+    public override string ModuleVersion => "2.11.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -45,10 +45,12 @@ public sealed partial class BotCrosshair : BasePlugin
         public nint Enemy;
         public float ReactUntil;
         public float FireReadyAt;
-        public float BurstEnds;
-        public float NextBurst;
         public float NextShot;
-        public bool AutomaticFirearm;
+        public nint Firearm;
+        public long FirePress;
+        public bool AutomaticFirearm, Spray;
+        public int SprayShots;
+        public float LastShot, RenewFirePress;
         public Vector2 AimBias;
         public bool PreferHead;
         public nint LastAimTarget;
@@ -229,8 +231,8 @@ public sealed partial class BotCrosshair : BasePlugin
                 HearSound(shooter, Position(at), Server.CurrentTime, true, ev.Silenced);
             }
             if (ev.Userid is { IsValid: true, IsBot: true } bot && states.TryGetValue(bot.Slot, out var state) &&
-                state.Enemy != 0 && !state.AutomaticFirearm)
-                state.NextShot = Server.CurrentTime + 0.055f + 0.15f * (1f - Ratio("Firepower"));
+                state.Enemy != 0 && bot.PlayerPawn.Value?.WeaponServices?.ActiveWeapon.Value?.Handle == state.Firearm)
+                OnCombatShot(bot.Slot, state, Server.CurrentTime);
             return HookResult.Continue;
         });
     }
@@ -298,7 +300,7 @@ public sealed partial class BotCrosshair : BasePlugin
             $"callouts={contactChats} short_checks={shortChecks} trade_orders={trades} site_orders={siteHolds} " +
             $"eco={ecoCalls} rifle_shares={sharedRifles} jump_checks={jumpChecks} opening_flashes={openingFlashes} " +
             $"native_tuned={nativeTuned} native_rejected={nativeRejected} shoulder_holds={shoulderHolds} " +
-            $"heard_steps={heardSteps} heard_shots={heardShots} loss_rotations={lossRotations} repeeks={repeeks} " +
+            $"spray_shots={sprayShots} tap_shots={tapShots} heard_steps={heardSteps} heard_shots={heardShots} loss_rotations={lossRotations} repeeks={repeeks} " +
             $"utility_calls={utilityCalls} door_grenades={openingDoorGrenades} hurt_support={hurtSupports} step_sync={stepSync} " +
             $"rotate_orders={rotationsOrdered} retake_orders={retakesOrdered} retake_arrivals={retakeArrivals} " +
             $"learned_runs={routes.Count} route_starts={routeStarts} route_ticks={routeTicks} route_jumps={routeJumps} " +
@@ -326,6 +328,7 @@ public sealed partial class BotCrosshair : BasePlugin
         StopFollowingSteps(slot, state);
         if (state.KnifeToken > 0) controller.ReleaseLock(slot, state.KnifeToken);
         if (state.WalkToken > 0) controller.CancelUsercmdInjection(slot, state.WalkToken);
+        StopFiring(slot, state);
         if (state.FireBlock > 0) controller.CancelUsercmdSuppression(slot, state.FireBlock);
         EndThrowButtons(slot,state);
         if (state.ViewToken > 0) controller.StopViewControl(slot, state.ViewToken);
@@ -473,11 +476,12 @@ public sealed partial class BotCrosshair : BasePlugin
                     StopActions(slot,state);
                 }
                 Draw(slot, state, pawn, weapon, now);
-                Engage(slot, state, pawn, bot, enemy.Handle, aimPoint - eye, now, dt, speed, weapon.VData?.IsFullAuto == true);
+                Engage(slot, state, pawn, bot, enemy.Handle, aimPoint - eye, now, dt, speed, weapon);
                 return;
             }
         }
 
+        StopFiring(slot, state);
         if (state.Enemy != 0 && state.ViewToken > 0 && speed < 45f && !bot.EyeAnglesUnderPathFinderControl &&
             now - state.LastVisibleAt < 0.14f)
         {
@@ -509,8 +513,8 @@ public sealed partial class BotCrosshair : BasePlugin
         if (localDanger) state.DangerUntil = now + (audible ? 0.6f : 2f);
         bool grounded = pawn.GroundEntity?.IsValid == true;
         Vector3? nearby = reports.Nearby(pawn.TeamNum, pos, now);
-        bool faceSound = audible && !nearby.HasValue && !bot.IsOpeningDoor;
-        if (state.Follow == null && state.Action != Spin && state.FlashStart == 0 && !(faceSound && speed < 35))
+        bool faceSound = audible && !bot.IsOpeningDoor && (sound.Shot || !nearby.HasValue);
+        if (state.Follow == null && state.Action != Spin && state.FlashStart == 0 && !faceSound)
             StopView(slot, state, bot);
         bool danger = localDanger || now < state.DangerUntil || nearby.HasValue;
         Vector3? caution = reports.Caution(pawn.TeamNum, pos, now);
@@ -579,9 +583,18 @@ public sealed partial class BotCrosshair : BasePlugin
         {
             StopActions(slot, state);
             StopWalking(slot, state);
-            state.View = SmoothAim(state, Aim.Toward(sound.Direction), dt, false);
+            state.Corner = null;
+            if (state.ViewToken <= 0) state.View = ReadView(pawn);
+            Aim direction = Aim.Toward(sound.Direction);
+            if (TraceTo(eye + sound.Direction * 250) < 0.90f)
+            {
+                var edge = Corners.Find(eye, direction.Yaw, TraceTo);
+                if (edge.HasValue) direction = Aim.Toward(edge.Value - eye);
+            }
+            state.View = state.View.Advance(direction, dt, false, ref state.Velocity,
+                Math.Max(310, studio.Value("AimSpeed")), Math.Max(2100, studio.Value("AimAcceleration")));
             SetNativeView(bot, state.View);
-            if (speed < 35) ApplyView(slot, state);
+            ApplyView(slot, state);
             return;
         }
 
@@ -601,8 +614,9 @@ public sealed partial class BotCrosshair : BasePlugin
         }
         Vector3? holdFocus = (state.OpeningQuiet || state.OpeningWaiting) && openings.TryGetValue(slot, out var guard)
             ? guard.Route.HoldFocus : null;
-        bool siteWatch = dust2 && pawn.TeamNum == 3 && !planted && !danger && !caution.HasValue &&
-            !sprint && speed < 40 && Dust2.Callout(pos) == "A 包点" && !rotationTravel &&
+        bool? site = dust2 ? Dust2.Bombsite(pos) : null;
+        bool siteWatch = site.HasValue && pawn.TeamNum == 3 && !planted && !danger && !caution.HasValue &&
+            !sprint && speed < 40 && !rotationTravel &&
             !bot.EyeAnglesUnderPathFinderControl && assignment?.Assist != true;
         if (siteWatch)
         {
@@ -612,9 +626,9 @@ public sealed partial class BotCrosshair : BasePlugin
                 state.NextWatch = now + 2.4f + Random.Shared.NextSingle() * 1.8f;
             }
             bool Visible(Vector3 head) => !BlockedBySmoke(eye, head) && TraceTo(head) >= 0.98f;
-            var watch = Dust2.SiteWatch(state.WatchLong, Visible) ?? Dust2.SiteWatch(!state.WatchLong, Visible);
+            var watch = Dust2.GuardWatch(site!.Value, state.WatchLong, Visible);
             siteWatch = watch.HasValue;
-            if (siteWatch) holdFocus = watch;
+            holdFocus = watch;
         }
         if (!holdFocus.HasValue && !danger && !sprint && speed < 28 && grounded && !pawn.IsScoped &&
             !bot.EyeAnglesUnderPathFinderControl && approach is { } watchPoint &&
@@ -666,6 +680,7 @@ public sealed partial class BotCrosshair : BasePlugin
                     StartShoulder(slot, state, eye, goal, now, TraceTo, Learned(pawn));
                 state.View = SmoothAim(state, goal, dt, true);
                 SetNativeView(bot, state.View);
+                if (siteWatch && speed < 28) ApplyView(slot, state);
                 return;
             }
         }
@@ -738,16 +753,19 @@ public sealed partial class BotCrosshair : BasePlugin
     }
 
     private void Engage(int slot, State state, CCSPlayerPawn pawn, CCSBot bot, nint enemy, Vector3 delta,
-        float now, float dt, float speed, bool automatic)
+        float now, float dt, float speed, CCSWeaponBase weapon)
     {
         Aim goal = Aim.Toward(delta);
-        state.AutomaticFirearm = automatic;
-        if (state.Enemy != enemy)
+        if (state.Enemy != enemy || state.Firearm != weapon.Handle)
         {
+            StopFiring(slot, state);
+            state.Firearm = weapon.Handle;
+            state.AutomaticFirearm = weapon.VData?.IsFullAuto == true;
+            state.Spray = state.AutomaticFirearm && Random.Shared.Next(100) < studio.Value("SprayChance");
             if (state.ViewToken <= 0) state.View = ReadView(pawn);
             state.Enemy = enemy;
             state.ReactUntil = now + Seconds("ReactionTime") * (0.9f + Random.Shared.NextSingle() * 0.22f);
-            state.FireReadyAt = state.BurstEnds = state.NextBurst = state.NextShot = 0;
+            state.FireReadyAt = state.NextShot = 0;
             float error = (1f - Ratio("AimPrecision")) * 1.8f;
             state.AimBias = new Vector2(Random.Shared.NextSingle() * 2f - 1f,
                 Random.Shared.NextSingle() * 2f - 1f) * error;
@@ -782,17 +800,24 @@ public sealed partial class BotCrosshair : BasePlugin
                 state.MoveShotUntil = now + 0.22f;
             }
         }
-        SetFireBlock(slot, state, braking || !ReadyToFire(state, state.View.OffsetTo(goal).Length(), tolerance, automatic, now));
-        // A view token pauses native look updates and changes the direction that
-        // forward movement is relative to. Only use it during stationary combat.
-        // A higher exit speed prevents repeated handoffs during counter-strafes.
+        bool ready = !braking && ReadyToFire(state, ReadView(pawn).OffsetTo(goal).Length(), tolerance, now);
+        ControlFire(slot, state, weapon, ready, now);
+        // Keep the uncorrected aim for tracking. Apply the weapon's current kick only to the outgoing view.
+        Aim tracking = state.View;
+        if (state.SprayShots > 0 && pawn.AimPunchServices is { } punch)
+            state.View = Compensate(tracking, punch.PredictableBaseAngle, weapon.FlRecoilIndex);
         float viewSpeedLimit = state.ViewToken > 0 ? 55f : 18f;
-        if (speed < viewSpeedLimit && !bot.EyeAnglesUnderPathFinderControl) ApplyView(slot, state);
+        if ((speed < viewSpeedLimit || state.FirePress > 0) && !bot.EyeAnglesUnderPathFinderControl)
+        {
+            ApplyView(slot, state);
+            state.View = tracking;
+        }
         else
         {
             StopView(slot, state, bot);
             if (!bot.EyeAnglesUnderPathFinderControl) SetNativeView(bot, state.View);
-            else state.View = ReadView(pawn);
+            else tracking = ReadView(pawn);
+            state.View = tracking;
         }
     }
 

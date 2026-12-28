@@ -107,7 +107,7 @@ public sealed partial class BotRandomizerPlugin
 
     private BotCosmeticLoadout StudioLoadout(CCSPlayerController player, byte team, int? music)
     {
-        var rolled = _roller!.RollLoadout(team, music);
+        var rolled = _roller!.RollLoadout(team, music is > 0 ? music : null);
         var catalog = _catalog!;
         var profile = player.IsBot ? studio.Resolve(player.PlayerName) : studio.LocalPlayer;
         var knife = rolled.Knife;
@@ -117,13 +117,19 @@ public sealed partial class BotRandomizerPlugin
                 paints[Random.Shared.Next(paints.Count)] : paints.FirstOrDefault(p => p.PaintKit == profile.KnifePaint);
             if (paint != null)
                 knife = new((ushort)profile.Knife, paint.PaintKit, Math.Clamp(0.01f, paint.WearMin, paint.WearMax));
+            else if (profile.KnifePaint == Loadout.None)
+                knife = new((ushort)profile.Knife, 0, 0);
         }
+        if (profile.Knife == Loadout.None) knife = new(0, 0, 0);
+        else if (profile.KnifePaint == Loadout.None) knife = new(knife.DefIndex, 0, 0);
         var glove = rolled.Glove;
         var variants = catalog.Gloves.Where(g => g.DefIndex == profile.Glove).ToArray();
         var variant = profile.GlovePaint == 0 && variants.Length > 0 ?
             variants[Random.Shared.Next(variants.Length)] : variants.FirstOrDefault(g => g.PaintKit == profile.GlovePaint);
         if (variant != null)
             glove = new(variant.DefIndex, variant.PaintKit, Math.Clamp(0.01f, variant.WearMin, variant.WearMax));
+
+        if (profile.Glove == Loadout.None || profile.GlovePaint == Loadout.None) glove = new(0, 0, 0);
 
         bool ct = team == RandomizerAssets.CounterTerroristTeam;
         var agents = ct ? RandomizerAssets.CounterTerroristAgents : RandomizerAssets.TerroristAgents;
@@ -132,23 +138,17 @@ public sealed partial class BotRandomizerPlugin
         var loadout = new BotCosmeticLoadout
         {
             Team = team,
-            AgentModel = agent.ModelPath ?? rolled.AgentModel,
-            AgentDefIndex = agent.ModelPath == null ? rolled.AgentDefIndex : agent.DefIndex,
-            MusicKit = catalog.MusicKits.Contains(profile.Music) ? profile.Music : rolled.MusicKit,
+            AgentModel = agentId == Loadout.None ? "" : agent.ModelPath ?? rolled.AgentModel,
+            AgentDefIndex = agentId == Loadout.None ? (ushort)0 : agent.ModelPath == null ? rolled.AgentDefIndex : agent.DefIndex,
+            MusicKit = profile.Music == Loadout.None ? 0 : catalog.MusicKits.Contains(profile.Music) ? profile.Music : rolled.MusicKit,
             Knife = knife, Glove = glove
         };
         foreach (var key in profile.Weapons.Keys.Concat(profile.Stickers.Keys).Concat(profile.Charms.Keys).Distinct())
         {
             if (!ushort.TryParse(key, out ushort id) || !catalog.TryGetWeapon(id, out var weapon)) continue;
-            WeaponCosmeticSelection? selection = null;
-            if (profile.Weapons.TryGetValue(key, out int paintId))
-            {
-                var paint = weapon.Paints.FirstOrDefault(p => p.PaintKit == paintId);
-                if (paint != null)
-                    selection = new(paint.PaintKit, 0, Math.Clamp(0.01f, paint.WearMin, paint.WearMax),
-                        paint.Legacy, Array.Empty<StickerSelection>(), null);
-            }
-            selection ??= _roller.GetOrCreateWeapon(loadout, id);
+            if (!profile.Weapons.TryGetValue(key, out int paintId) && profile.DefaultWeapons ||
+                paintId == Loadout.None) continue;
+            var selection = _roller.GetOrCreateWeapon(loadout, id, paintId);
             if (selection == null) continue;
             if (profile.Stickers.TryGetValue(key, out var stickers) && stickers != null)
             {
@@ -163,6 +163,15 @@ public sealed partial class BotRandomizerPlugin
             loadout.Weapons[id] = selection;
         }
         return loadout;
+    }
+
+    private WeaponCosmeticSelection? StudioWeapon(CCSPlayerController player, BotCosmeticLoadout loadout, ushort id)
+    {
+        if (loadout.Weapons.TryGetValue(id, out var selected)) return selected;
+        var profile = player.IsBot ? studio.Resolve(player.PlayerName) : studio.LocalPlayer;
+        if (profile.Weapons.TryGetValue(id.ToString(), out var choice) ? choice == Loadout.None : profile.DefaultWeapons)
+            return null;
+        return _roller!.GetOrCreateWeapon(loadout, id);
     }
 
     private void ResetDrops()
@@ -204,7 +213,7 @@ public sealed partial class BotRandomizerPlugin
         if (knife != null)
         {
             var definition = knife.AttributeManager.Item.ItemDefinitionIndex;
-            if (definition >= 500 || configured == null && definition is 42 or 59)
+            if (definition >= 500 || (configured == null || configured.DefIndex == 0) && definition is 42 or 59)
             {
                 int paint = knife.FallbackPaintKit;
                 seed = knife.FallbackSeed;
@@ -215,7 +224,7 @@ public sealed partial class BotRandomizerPlugin
                 return new(definition, paint, wear);
             }
         }
-        return configured;
+        return configured is { DefIndex: > 0 } ? configured : null;
     }
 
     private int DropForTeam(CCSPlayerController donor, CCSPlayerController[] team, KnifeSelection knife, int seed)

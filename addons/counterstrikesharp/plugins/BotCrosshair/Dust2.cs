@@ -15,6 +15,13 @@ internal static class Dust2
         return new(MathF.Cos(yaw), MathF.Sin(yaw), 0);
     }
 
+    public static bool? AttackLane(Vector3 at) => Callout(at) switch
+    {
+        "A 包点" or "A 小" or "A 大" or "A 大大坑" or "A 大双门" => true,
+        "B 包点" or "B 洞" => false,
+        _ => null
+    };
+
     public static bool? Bombsite(Vector3 at) =>
         Callout(at) switch { "A 包点" => true, "B 包点" => false, _ => null };
 
@@ -101,8 +108,17 @@ internal static class Dust2
     private static readonly Vector3[] LongAngles = [new(1245,1744,66), new(1070,2179,70)];
     private static readonly Vector3[] ShortAngles = [new(350,2000,161), new(440,2170,162)];
 
-    public static bool NearSite(Vector3 position, bool siteA) =>
-        siteA ? Callout(position) is "A 包点" or "A 小" or "A 大" : Callout(position) is "B 包点" or "B 洞";
+    public static bool NearSite(Vector3 position, bool siteA) => AttackLane(position) == siteA;
+
+    public static Vector3? GuardWatch(bool a, bool alternate, Func<Vector3, bool> visible)
+    {
+        if (a) return SiteWatch(alternate, visible) ?? SiteWatch(!alternate, visible);
+        var first = BGuards[alternate ? 0 : 1].Focus;
+        var second = BGuards[alternate ? 1 : 0].Focus;
+        if (visible(first)) return first;
+        if (visible(second)) return second;
+        return visible(BGuards[2].Focus) ? BGuards[2].Focus : null;
+    }
 
     public static string CountPeople(int count) => count switch
     {

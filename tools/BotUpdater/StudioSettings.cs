@@ -12,6 +12,8 @@ namespace BotStudio
 {
     public sealed class Loadout
     {
+        // Zero keeps the legacy random choice. A negative choice leaves this item to the game.
+        public const int None = -1;
         public int Knife { get; set; }
         public int KnifePaint { get; set; }
         public int Glove { get; set; }
@@ -20,6 +22,7 @@ namespace BotStudio
         public int AgentT { get; set; }
         public int AgentCT { get; set; }
         public string Crosshair { get; set; }
+        public bool DefaultWeapons { get; set; }
         public Dictionary<string, int> Weapons { get; set; }
         public Dictionary<string, List<int>> Stickers { get; set; }
         public Dictionary<string, int> Charms { get; set; }

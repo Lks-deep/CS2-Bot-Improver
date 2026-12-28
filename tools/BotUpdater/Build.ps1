@@ -4,7 +4,7 @@ param(
     [switch]$StageOnly,
     [switch]$ReuseStudio,
     [string]$StudioExe = 'CS2BotStudio.exe',
-    [string]$Notes = "连续录制路线与准心学习、准备期视角、持刀遇敌旋转跳和原生闪光致盲。"
+    [string]$Notes = "玩家饰品与默认外观、单点和压枪扫射、沙二回防与枪声转向。"
 )
 
 $ErrorActionPreference = 'Stop'

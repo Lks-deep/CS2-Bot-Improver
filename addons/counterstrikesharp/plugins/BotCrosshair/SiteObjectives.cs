@@ -67,8 +67,11 @@ public sealed partial class BotCrosshair
         string site = a ? "A" : "B";
         int assigned = teamOrders.Values.Count(o => o.Rotation && !o.PostPlant && (o.Target.X > 0) == a &&
             o.Retake == bomb.HasValue && o.Expires > now);
-        foreach (var p in active.Where(p => p.TeamNum == 3 && EligibleBot(p))
-            .OrderBy(p => Vector3.DistanceSquared(Position(p.PlayerPawn.Value!.AbsOrigin!),goal)))
+        var defenders = active.Where(p => p.TeamNum == 3 && EligibleBot(p));
+        // When A is under pressure, prefer the idle B anchor over the player already fighting at A.
+        foreach (var p in defenders.OrderByDescending(p => !bomb.HasValue &&
+                Dust2.NearSite(Position(p.PlayerPawn.Value!.AbsOrigin!), !a))
+            .ThenBy(p => Vector3.DistanceSquared(Position(p.PlayerPawn.Value!.AbsOrigin!),goal)))
         {
             var pawn = p.PlayerPawn.Value!;
             var pos = Position(pawn.AbsOrigin!);
@@ -82,7 +85,10 @@ public sealed partial class BotCrosshair
             }
             if (old != null && old.Pawn == pawn.Handle && old.Expires > now && old.Rotation &&
                 old.Retake == bomb.HasValue && (old.Target.X > 0) == a) continue;
-            if (!bomb.HasValue && !loss && (old != null || pawn.Bot?.IsEnemyVisible == true)) continue;
+            if (!bomb.HasValue && (pawn.Bot is { IsEnemyVisible: true } or { IsAttacking: true } ||
+                old is { Assist: true } && old.Expires > now ||
+                reports.Nearby(3, pos, now, 530, 1.5f).HasValue)) continue;
+            if (!bomb.HasValue && Dust2.NearSite(pos, a)) continue;
 
             var via = Dust2.RetakeLane(a,pos,goal,assigned,bomb.HasValue ? timeLeft : 30);
             string message = bomb.HasValue ? $"包在 {site}，我来回防。" :
@@ -97,11 +103,22 @@ public sealed partial class BotCrosshair
                 splitOrders++;
             }
             teamOrders[p.Slot] = order;
-            if (states.TryGetValue(p.Slot,out var s)) EndOpening(p.Slot,s);
+            if (states.TryGetValue(p.Slot,out var s))
+            {
+                EndOpening(p.Slot,s);
+                LeaveRoute(p.Slot,s);
+                StopActions(p.Slot,s);
+                StopWalking(p.Slot,s);
+                s.Corner = null;
+            }
             assigned++;
             if (bomb.HasValue) retakesOrdered++;
-            else if (loss) lossRotations++;
-            else { rotationsOrdered++; nextRotation = now + 6; break; }
+            else
+            {
+                if (loss) lossRotations++; else rotationsOrdered++;
+                nextRotation = now + 5;
+                break;
+            }
         }
     }
 }

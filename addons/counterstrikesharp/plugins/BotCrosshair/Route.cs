@@ -123,6 +123,12 @@ internal sealed class Reports
     private readonly Dictionary<byte, float> nextTeamCall = new();
 
     private readonly Dictionary<(byte Team, bool Death), (Vector3 Point, float Time)> warnings = new();
+    private readonly Dictionary<nint, (bool Site, float Time)> ctShots = new();
+
+    public void HeardAttack(nint shooter, Vector3 point, float now)
+    {
+        if (Dust2.AttackLane(point) is bool site) ctShots[shooter] = (site, now);
+    }
 
     public void Warn(byte team, Vector3 point, float now, bool death)
     {
@@ -154,6 +160,7 @@ internal sealed class Reports
     public void Clear()
     {
         warnings.Clear();
+        ctShots.Clear();
         seen.Clear();
         called.Clear();
         nextTeamCall.Clear();
@@ -207,6 +214,7 @@ internal sealed class Reports
     {
         seen.Remove((2, enemy));
         seen.Remove((3, enemy));
+        ctShots.Remove(enemy);
     }
 
     public int LongCount(byte team, float now)
@@ -230,6 +238,20 @@ internal sealed class Reports
             onSite |= Dust2.Callout(sight.Point) == (a ? "A 包点" : "B 包点");
         }
         return count;
+    }
+
+    public bool? SitePressure(float now)
+    {
+        int a = SiteSightings(true, now, out bool inA);
+        int b = SiteSightings(false, now, out bool inB);
+        foreach (var (enemy, shot) in ctShots)
+        {
+            if (now - shot.Time > 2.5f) continue;
+            if (seen.TryGetValue((3, enemy), out var sight) && now - sight.Time <= 3f &&
+                Dust2.AttackLane(sight.Point).HasValue) continue;
+            if (shot.Site) a++; else b++;
+        }
+        return Dust2.PressuredSite(a, inA, b, inB);
     }
 
     public int CountNear(byte team, Vector3 point, float now, float range, float age) =>

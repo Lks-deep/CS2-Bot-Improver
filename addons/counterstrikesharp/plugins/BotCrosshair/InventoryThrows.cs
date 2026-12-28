@@ -37,6 +37,7 @@ public sealed partial class BotCrosshair
         StopView(slot,s,bot);
         StopActions(slot,s);
         StopBrake(slot,s);
+        StopFiring(slot,s);
         SetFireBlock(slot,s,false);
         s.UtilityWeapon = def;
         var direction = Aim.Toward(new(x,y,z));

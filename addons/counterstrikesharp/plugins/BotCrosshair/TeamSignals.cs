@@ -97,7 +97,13 @@ public sealed partial class BotCrosshair
             if (heard.TryGetValue(listener.Slot, out var prior) && prior.Pawn == ear.EntityHandle.Raw &&
                 prior.Until > now && prior.Shot && !shot) continue;
             heard[listener.Slot] = (ear.EntityHandle.Raw, Dust2.SoundDirection(pos, point), now + (shot ? 1.45f : 1.15f), shot);
-            if (shot) heardShots++; else heardSteps++;
+            if (shot)
+            {
+                heardShots++;
+                if (dust2 && listener.TeamNum == 3 && source.PlayerPawn.Value is { } shooter)
+                    reports.HeardAttack(shooter.Handle, point, now);
+            }
+            else heardSteps++;
             byte team = listener.TeamNum;
             if (dust2 && now >= nextFootstepCall.GetValueOrDefault(team) && Dust2.Callout(point) is { } lane &&
                 reports.CountNear(team, point, now, 430, 1.5f) == 0)
@@ -113,7 +119,7 @@ public sealed partial class BotCrosshair
         if (!enabled || !mapReady || !dust2 || frozen || moveTo == null || planted || victim.TeamNum != 3 ||
             attacker is not { IsValid: true, TeamNum: 2 } || victim.PlayerPawn.Value?.AbsOrigin is not { } at) return;
         var active = BotStudio.GameRoster.Players().Where(p => p.PawnIsAlive && p.Slot != victim.Slot).ToArray();
-        bool? site = Dust2.Bombsite(Position(at));
+        bool? site = Dust2.AttackLane(Position(at));
         if (!site.HasValue) return;
         OrderDefenders(active, site.Value, null, Server.CurrentTime, true);
     }
@@ -208,9 +214,7 @@ public sealed partial class BotCrosshair
         if (bomb is { } c4) a = c4.X > 0;
         else
         {
-            int atA = reports.SiteSightings(true, now, out bool inA);
-            int atB = reports.SiteSightings(false, now, out bool inB);
-            if (Dust2.PressuredSite(atA, inA, atB, inB) is not bool siteA) return;
+            if (reports.SitePressure(now) is not bool siteA) return;
             a = siteA;
         }
         OrderDefenders(active,a,bomb,now,false);

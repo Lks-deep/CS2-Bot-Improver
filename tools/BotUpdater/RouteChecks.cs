@@ -127,6 +127,17 @@ internal static class RouteChecks
             "One on-site contact distinguishes a breach from one enemy outside");
         Expect(!Dust2.AtRetakeEntry(new(425,2222,99), new(-2010,2120,4)) &&
             Dust2.AtRetakeEntry(new(-1920,2208,4), new(-2010,2120,4)), "Distant CT rotates to B and yields at the site");
+        var aFire = new Reports();
+        aFire.HeardAttack(21, new(1504, 576, -75), 4.9f);
+        aFire.HeardAttack(21, new(1510, 580, -75), 5f);
+        aFire.ObserveCtRadar(21, new(1510, 580, -75), 5f);
+        Expect(aFire.SitePressure(5) == null, "One A Long Pit shooter is counted once across gunshots and sightings");
+        aFire.HeardAttack(22, new(811, 977, 3), 5f);
+        Expect(aFire.SitePressure(5) == true && aFire.SitePressure(8.1f) == null,
+            "A Doors and Pit reports support A and expire");
+        aFire.HeardAttack(23, new(-2003, 1788, 33), 5f);
+        aFire.HeardAttack(24, new(-1964, 1651, 36), 5f);
+        Expect(aFire.SitePressure(5.5f) == null, "Opposite site pressure keeps defenders in place");
         var radar = new Reports();
         radar.ObserveCtRadar(1, new(-1936, 2208, 3), 5);
         radar.ObserveCtRadar(2, new(-1936, 2208, 3), 5);
@@ -196,6 +207,15 @@ internal static class RouteChecks
             var saved = StudioSettings.Load(settingsPath);
             Expect(saved.LocalPlayerSkins && saved.LocalPlayer.Knife == 515 && saved.LocalPlayer.KnifePaint == 0 &&
                 saved.Defaults.Knife == 0, "Host knife and random finish persist independently of bot settings");
+            saved.LocalPlayer.AgentCT = Loadout.None;
+            saved.LocalPlayer.Weapons["7"] = Loadout.None;
+            saved.Defaults.DefaultWeapons = true;
+            saved.Defaults.Weapons["7"] = 0;
+            StudioSettings.SaveFile(settingsPath, StudioSettings.Serialize(saved));
+            var reloaded = StudioSettings.Load(settingsPath);
+            Expect(reloaded.LocalPlayer.AgentCT == Loadout.None && reloaded.LocalPlayer.AgentT == 0 &&
+                reloaded.LocalPlayer.Weapons["7"] == Loadout.None && reloaded.Defaults.DefaultWeapons &&
+                reloaded.Defaults.Weapons["7"] == 0, "Game defaults and random choices persist independently");
         }
         finally { File.Delete(settingsPath); }
         Expect(oldSettings.Value("ReactionTime") == 250 && oldSettings.Value("BurstRest") == 230, "Old settings acquire gentler defaults");

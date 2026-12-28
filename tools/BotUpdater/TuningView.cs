@@ -27,7 +27,7 @@ namespace BotUpdater
                 display = StudioTheme.Label("", 10, true);
                 display.ForeColor = StudioTheme.Accent;
                 display.TextAlign = ContentAlignment.MiddleRight;
-                StudioTheme.Put(this, display, 0, 10, 126, 25);
+                StudioTheme.Put(this, display, 0, 10, 205, 25);
                 detail = StudioTheme.Label(entry.Detail, 9);
                 detail.ForeColor = StudioTheme.Muted;
                 StudioTheme.Put(this, detail, 17, 36, 480, 25);
@@ -46,7 +46,7 @@ namespace BotUpdater
 
             private void ResizeFields()
             {
-                display.Left = Math.Max(18, Width - 145);
+                display.Left = Math.Max(18, Width - 224);
                 detail.Width = Math.Max(1, Width - 34);
                 number.Left = Math.Max(18, Width - 105);
                 slider.Width = Math.Max(1, Width - 134);

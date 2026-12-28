@@ -21,10 +21,18 @@ $main = Replace-Entry $main 'player is not { IsValid: true, IsBot: true }' '!Can
 $main = Replace-Entry $main 'resolved is not { IsValid: true, IsBot: true, IsHLTV: false }' '!CanStyle(resolved)'
 $main = Replace-Entry $main 'private static CCSPlayerController? GetPlayerFromItemServices' 'private CCSPlayerController? GetPlayerFromItemServices'
 $main = Replace-Entry $main 'player is { IsValid: true, IsBot: true, IsHLTV: false } ? player : null' 'CanStyle(player) ? player : null'
+$main = Replace-Entry $main '_roller.GetOrCreateWeapon(state.Loadout, weapon.DefIndex)' 'StudioWeapon(player, state.Loadout, weapon.DefIndex)'
+$main = Replace-Entry $main 'preview.AgentItem.ItemDefinitionIndex = state.Loadout.AgentDefIndex;' 'if (state.Loadout.AgentDefIndex == 0) return; preview.AgentItem.ItemDefinitionIndex = state.Loadout.AgentDefIndex;'
+$main = Replace-Entry $main 'if (state is null || player is null)' 'if (state is null || player is null || state.Loadout.MusicKit == 0)'
+$main = Replace-Entry $main 'if ((scope & CosmeticScope.Agent) != 0)' 'if ((scope & CosmeticScope.Agent) != 0 && state.Loadout.AgentDefIndex != 0)'
+$main = Replace-Entry $main 'if ((scope & CosmeticScope.MusicKit) != 0)' 'if ((scope & CosmeticScope.MusicKit) != 0 && state.Loadout.MusicKit != 0)'
+$main = Replace-Entry $main 'if ((scope & CosmeticScope.Knife) != 0)' 'if ((scope & CosmeticScope.Knife) != 0 && state.Loadout.Knife.DefIndex != 0)'
+$main = Replace-Entry $main 'if ((scope & CosmeticScope.Gloves) != 0)' 'if ((scope & CosmeticScope.Gloves) != 0 && state.Loadout.Glove.DefIndex != 0)'
 $main = Replace-Entry $main '_applicator.ApplyKnife(player, pawn, state.Loadout.Knife);' '_applicator.ApplyKnife(player, pawn, state.Loadout.Knife, player.IsBot ? null : IsHostKnife);'
-$main = Replace-Entry $main 'ModuleVersion => "1.3.5"' 'ModuleVersion => "1.3.5-studio.6"'
+$main = Replace-Entry $main 'foreach (var player in Utilities.GetPlayers())' 'foreach (var player in GameRoster.Players())'
+$main = Replace-Entry $main 'ModuleVersion => "1.3.5"' 'ModuleVersion => "1.3.5-studio.7"'
 $main = Replace-Entry $main '_pendingRerolls.Remove(playerSlot);' "_pendingRerolls.Remove(playerSlot);`n        lastDrop.Remove(playerSlot);"
-$global = 'global using System; global using System.Linq; global using System.Collections.Generic; global using System.IO; [assembly: System.Reflection.AssemblyVersion("2.0.0.0")]'
+$global = 'global using BotStudio; global using System; global using System.Linq; global using System.Collections.Generic; global using System.IO; [assembly: System.Reflection.AssemblyVersion("2.0.0.0")]'
 $roster = Get-Content 'addons/counterstrikesharp/plugins/BotCrosshair/GameRoster.cs' -Raw
 $trees = @($Shared) + @([Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($roster),
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText((Get-Content "$PSScriptRoot/RoundKnifeDrops.cs" -Raw)),
@@ -33,9 +41,14 @@ $trees = @($Shared) + @([Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseT
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText((Get-Content "$PSScriptRoot/StudioRandomizer.cs" -Raw), $null, 'StudioRandomizer.cs'))
 $trees += @(Get-ChildItem "$randomizer/Cosmetics" -Filter '*.cs' | ForEach-Object {
     $text = [IO.File]::ReadAllText($_.FullName)
+    if ($_.Name -eq 'CosmeticRoller.cs') {
+        $text = Replace-Entry $text 'GetOrCreateWeapon(BotCosmeticLoadout loadout, ushort defIndex)' 'GetOrCreateWeapon(BotCosmeticLoadout loadout, ushort defIndex, int paintId = 0)'
+        $text = Replace-Entry $text 'var paint = PickWeaponPaint(weapon.Paints);' 'var paint = (paintId > 0 ? weapon.Paints.FirstOrDefault(p => p.PaintKit == paintId) : null) ?? PickWeaponPaint(weapon.Paints);'
+    }
     if ($_.Name -eq 'CosmeticApplicator.cs') {
         $text = Replace-Entry $text 'sealed class CosmeticApplicator' 'sealed partial class CosmeticApplicator'
         $text = Replace-Entry $text '        KnifeSelection selection)' '        KnifeSelection selection, Func<CBasePlayerWeapon, bool>? hostKnife = null)'
+        $text = Replace-Entry $text '                    SetTextureAttributes(' '                    if (selection.PaintKit > 0) SetTextureAttributes('
         $text = Replace-Entry $text 'if (weapon.DesignerName is not ("weapon_knife" or "weapon_knife_t"))' 'if (hostKnife != null ? !hostKnife(weapon) : weapon.DesignerName is not ("weapon_knife" or "weapon_knife_t"))'
     }
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($text, $null, $_.Name)

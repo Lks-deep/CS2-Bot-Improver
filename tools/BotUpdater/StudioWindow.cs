@@ -14,8 +14,8 @@ using Timer = System.Windows.Forms.Timer;
 [assembly: System.Reflection.AssemblyTitle("CS2 Bot Studio 2.0")]
 [assembly: System.Reflection.AssemblyProduct("CS2 Bot Studio")]
 [assembly: System.Reflection.AssemblyCompany("Lks-deep")]
-[assembly: System.Reflection.AssemblyVersion("2.3.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.11.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.11.0.0")]
 
 namespace BotUpdater
 {
@@ -142,12 +142,15 @@ namespace BotUpdater
                 StudioTheme.Put(rail, choice, 14, 109 + i * 52, 182, 43);
             }
             var profiles = RailButton("外观与职业档案");
-            profiles.Click += delegate { OpenProfiles(); };
+            profiles.Click += delegate { OpenProfiles(false); };
             StudioTheme.Put(rail, profiles, 14, 317, 182, 43);
+            var player = RailButton("玩家饰品");
+            player.Click += delegate { OpenProfiles(true); };
+            StudioTheme.Put(rail, player, 14, 369, 182, 43);
             var habits = RailButton("操作学习与键位回放");
             habits.Click += delegate { try { using (var window = new HabitWindow(game)) window.ShowDialog(this); }
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, "操作学习"); } };
-            StudioTheme.Put(rail, habits, 14, 369, 182, 43);
+            StudioTheme.Put(rail, habits, 14, 421, 182, 43);
             var credits = new LinkLabel { Text = "上游项目  /  ed0ard", LinkColor = StudioTheme.Muted,
                 VisitedLinkColor = StudioTheme.Muted, ActiveLinkColor = StudioTheme.Accent };
             credits.LinkClicked += delegate { Process.Start("https://github.com/ed0ard/CS2-Bot-Improver"); };
@@ -199,7 +202,7 @@ namespace BotUpdater
             restore.Click += delegate { Change(true); };
 
             StudioTheme.Put(summary, StudioTheme.Label("当前设置", 13, true), 21, 16, 245, 36);
-            var entries = new[] { "ReactionTime", "Firepower", "Aggression", "ShoulderChance" };
+            var entries = new[] { "ReactionTime", "SprayChance", "Aggression", "ShoulderChance" };
             for (int i = 0; i < entries.Length; i++)
             {
                 var entry = Parameter(entries[i]);
@@ -239,7 +242,7 @@ namespace BotUpdater
             title.Text = page;
             subtitle.Text = page == TuningCatalog.Combat ? "反应、连射节奏与镜头转向" :
                 page == TuningCatalog.Tactics ? "开局决策、身法、道具与发刀" :
-                page == TuningCatalog.Native ? "原项目 BotProfile 的引擎参数" : "启动、更新与管理离线人机对局";
+                page == TuningCatalog.Native ? "人机平时怎么转头、开枪时怎么跟人、说话声音有多高" : "启动、更新与管理离线人机对局";
             dashboard.Visible = page == Home;
             foreach (var group in tuning)
             {
@@ -269,12 +272,12 @@ namespace BotUpdater
             }
         }
 
-        private void OpenProfiles()
+        private void OpenProfiles(bool player)
         {
             try
             {
                 InstallerForGame().Installed();
-                using (var dialog = new ProfilesWindow(game, Running)) dialog.ShowDialog(this);
+                using (var dialog = new ProfilesWindow(game, Running, player)) dialog.ShowDialog(this);
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "外观档案"); }
         }

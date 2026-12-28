@@ -33,6 +33,7 @@ namespace BotUpdater
         private readonly ComboBox weapon = Combo(), weaponPaint = Combo(), musicKit = Combo(), key = Combo();
         private readonly ComboBox charm = Combo();
         private readonly TextBox stickers = new TextBox();
+        private readonly CheckBox noStickers = new CheckBox { Text = "无贴纸" };
         private readonly HashSet<int> stickerIds;
         private readonly TextBox name = new TextBox(), crosshair = new TextBox();
         private readonly ComboBox agentT = Combo(), agentCT = Combo();
@@ -40,7 +41,9 @@ namespace BotUpdater
             inspect = new CheckBox { Text = "刀具检视" }, peeks = new CheckBox { Text = "小身位试探 / 大拉 / 蹲拉" },
             spin = new CheckBox { Text = "持刀迎面遇敌时旋转跳" }, run = new CheckBox { Text = "跑刀赶路" };
         private const string PlayerLabel = "玩家（本机房主）";
-        private readonly CheckBox playerSkins = new CheckBox { Text = "启用本机玩家外观（未指定物品随机）" };
+        private readonly CheckBox playerSkins = new CheckBox { Text = "启用我的饰品（本机房主）" };
+        private readonly CheckBox defaultWeapons = new CheckBox { Text = "未设置的枪用默认外观" };
+        private const string NoneLabel = "无（游戏默认）";
         private readonly ListBox weaponList = new ListBox();
         private Loadout editing;
         private bool loading;
@@ -65,13 +68,14 @@ namespace BotUpdater
         }
         private static void FillAgents(ComboBox combo, Dictionary<string, object> labels, string team)
         {
-            combo.Items.Add(new Option(0, "随机探员"));
+            combo.Items.Add(new Option(0, "随机"));
+            combo.Items.Add(new Option(Loadout.None, NoneLabel));
             object section;
             if (labels.TryGetValue(team, out section))
                 foreach (var pair in Row(section)) combo.Items.Add(new Option(int.Parse(pair.Key), pair.Value + "  #" + pair.Key));
         }
 
-        public ProfilesWindow(string gameDirectory, Func<bool> isRunning)
+        public ProfilesWindow(string gameDirectory, Func<bool> isRunning, bool player = false)
         {
             game = gameDirectory; running = isRunning;
             value = StudioSettings.Load(Path.Combine(game, StudioSettings.PathInGame));
@@ -106,7 +110,7 @@ namespace BotUpdater
             music = ((IEnumerable)cat["musicKits"]).Cast<object>().Select(Convert.ToInt32).ToList();
             stickerIds = new HashSet<int>(Rows(cat["stickerKits"]).Select(row => Num(row,"defIndex")));
 
-            Text = "Studio 2.0  ·  外观与职业档案";
+            Text = player ? "Studio 2.0  ·  玩家饰品" : "Studio 2.0  ·  外观与职业档案";
             StartPosition = FormStartPosition.CenterParent; Font = StudioTheme.Type(10);
             ClientSize = new Size(720, 608); MinimumSize = new Size(736, 648);
             BackColor = StudioTheme.Canvas; ForeColor = StudioTheme.Text;
@@ -134,35 +138,57 @@ namespace BotUpdater
             LabelAt(loadout,"武器",20,194,92); Put(loadout,weapon,116,191,150,30);
             Put(loadout,weaponPaint,278,191,268,30);
             ButtonAt(loadout,"应用武器设置",558,191,124,30,SetWeapon);
-            LabelAt(loadout,"贴纸 ID",20,235,92); Put(loadout,stickers,116,232,235,30);
+            LabelAt(loadout,"贴纸 ID",20,235,92); Put(loadout,stickers,116,232,150,30);
+            Put(loadout,noStickers,269,233,94,28);
             LabelAt(loadout,"挂件",366,235,65); Put(loadout,charm,431,232,251,30);
             Put(loadout,weaponList,116,276,566,122);
             ButtonAt(loadout,"移除武器设置",20,276,90,62,RemoveWeapon);
             LabelAt(loadout,"准星分享码",20,419,96); Put(loadout,crosshair,116,416,566,30);
-            Put(loadout,playerSkins,116,449,550,28);
+            Put(loadout,playerSkins,20,450,235,28);
+            Put(loadout,defaultWeapons,263,450,218,28);
+            ButtonAt(loadout,"全部随机",485,450,94,28,delegate { ResetAppearance(false); });
+            ButtonAt(loadout,"全部默认",586,450,96,28,delegate { ResetAppearance(true); });
             playerSkins.Checked = value.LocalPlayerSkins;
-            Put(loadout,new Label { Text="玩家外观仅在 Studio 启动的本机人机房应用。贴纸最多 5 个，用逗号分隔。", AutoSize=false },20,482,670,36);
+            Put(loadout,new Label { Text="贴纸留空随机，最多填 5 个 ID，用英文逗号分隔。枪械逐把点「应用武器设置」。", AutoSize=false },20,482,670,36);
             Put(habits,warmup,26,27,350,30); Put(habits,inspect,26,65,350,30);
             Put(habits,run,26,103,350,30); Put(habits,peeks,26,141,350,30);
             Put(habits,spin,26,179,350,30); Put(habits,gift,26,239,350,30);
             LabelAt(habits,"请求队友刀具",26,282,136); Put(habits,key,166,279,160,30);
             ButtonAt(habits,"随机按键",340,279,136,30,delegate { key.SelectedIndex = new Random().Next(key.Items.Count); });
             Put(habits,new Label { Text="靠近人机队友，将准星对准他的身体后按下此键。\n保存后从 Studio 启动机器人模式，或在控制台输入 exec botstudio。", AutoSize=false },26,333,640,66);
-            FillGroups(knife,knives); FillGroups(glove,gloves); FillGroups(weapon,weapons);
-            musicKit.Items.Add(new Option(0,"随机")); foreach(int id in music) musicKit.Items.Add(new Option(id,LabelFor(labels,"Music",id,"音乐盒 #"+id)));
+            FillGroups(knife,knives); FillGroups(glove,gloves); foreach(var group in weapons) weapon.Items.Add(group.Item);
+            weapon.SelectedIndex = 0;
+            FillPaint(weaponPaint,weapons,Id(weapon));
+            musicKit.Items.Add(new Option(0,"随机")); musicKit.Items.Add(new Option(Loadout.None, NoneLabel)); foreach(int id in music) musicKit.Items.Add(new Option(id,LabelFor(labels,"Music",id,"音乐盒 #"+id)));
             FillAgents(agentT,labels,"AgentT"); FillAgents(agentCT,labels,"AgentCT");
-            charm.Items.Add(new Option(-1,"随机")); charm.Items.Add(new Option(0,"无挂件"));
+            charm.Items.Add(new Option(-1,"随机")); charm.Items.Add(new Option(0,"无（默认无挂件）"));
             foreach(int id in ((IEnumerable)cat["keychainDefinitions"]).Cast<object>().Select(Convert.ToInt32))
                 charm.Items.Add(new Option(id,"挂件 #"+id));
             key.Items.AddRange(StudioSettings.Keys);
-            knife.SelectedIndexChanged += delegate { FillPaint(knifePaint,knives,Id(knife)); };
-            glove.SelectedIndexChanged += delegate { FillPaint(glovePaint,gloves,Id(glove)); };
+            defaultWeapons.CheckedChanged += delegate { if (editing != null) SelectWeaponPaint(); };
+            weaponPaint.SelectedIndexChanged += delegate {
+                charm.Enabled = noStickers.Enabled = Id(weaponPaint) != Loadout.None;
+                stickers.Enabled = noStickers.Enabled && !noStickers.Checked;
+            };
+            noStickers.CheckedChanged += delegate { stickers.Enabled = noStickers.Enabled && !noStickers.Checked; };
+            weaponList.SelectedIndexChanged += delegate {
+                var item = weaponList.SelectedItem as Option;
+                if (item != null) Choose(weapon,item.Id);
+            };
+            knife.SelectedIndexChanged += delegate {
+                FillPaint(knifePaint,knives,Id(knife));
+                knifePaint.Enabled = Id(knife) != Loadout.None;
+            };
+            glove.SelectedIndexChanged += delegate {
+                FillPaint(glovePaint,gloves,Id(glove));
+                glovePaint.Enabled = Id(glove) != Loadout.None;
+            };
             weapon.SelectedIndexChanged += delegate { FillPaint(weaponPaint,weapons,Id(weapon)); if (editing != null) SelectWeaponPaint(); };
             profiles.SelectedIndexChanged += delegate { if (!loading) SwitchProfile(); };
             save.Click += delegate { Save(); };
             gift.Checked=value.KnifeDrop; warmup.Checked=value.Warmup; inspect.Checked=value.Inspect; peeks.Checked=value.Peeks;
             spin.Checked=value.SpinJump; run.Checked=value.RunWithKnife; key.SelectedItem=value.DropKey;
-            RefreshProfiles(null);
+            RefreshProfiles(player ? PlayerLabel : null);
         }
 
         private static void Put(Control parent, Control control, int x, int y, int w, int h)
@@ -181,11 +207,13 @@ namespace BotUpdater
         }
         private static void FillGroups(ComboBox combo,List<PaintGroup> groups)
         {
-            combo.Items.Add(new Option(0,"随机")); foreach(var group in groups) combo.Items.Add(group.Item);
+            combo.Items.Add(new Option(0,"随机")); combo.Items.Add(new Option(Loadout.None, NoneLabel)); foreach(var group in groups) combo.Items.Add(group.Item);
         }
         private static void FillPaint(ComboBox combo,List<PaintGroup> groups,int id)
         {
-            combo.Items.Clear(); combo.Items.Add(new Option(0,"随机（该类）"));
+            combo.Items.Clear();
+            combo.Items.Add(new Option(0,"随机涂装"));
+            combo.Items.Add(new Option(Loadout.None, NoneLabel));
             var group=groups.FirstOrDefault(g=>g.Item.Id==id);
             if(group!=null) foreach(var paint in group.Paints) combo.Items.Add(paint);
             combo.SelectedIndex=0;
@@ -193,6 +221,7 @@ namespace BotUpdater
         private void Commit()
         {
             if(editing==null) return;
+            editing.DefaultWeapons = defaultWeapons.Checked;
             editing.Knife=Id(knife); editing.KnifePaint=Id(knifePaint);
             editing.Glove=Id(glove); editing.GlovePaint=Id(glovePaint);
             editing.Music=Id(musicKit); editing.AgentT=Id(agentT); editing.AgentCT=Id(agentCT);
@@ -214,11 +243,27 @@ namespace BotUpdater
             editing=profiles.SelectedIndex<=0?value.Defaults:profiles.SelectedIndex==1?value.LocalPlayer:value.Profiles[profiles.SelectedItem.ToString()];
             crosshair.Enabled = profiles.SelectedIndex != 1;
             playerSkins.Visible = profiles.SelectedIndex == 1;
+            defaultWeapons.Checked = editing.DefaultWeapons;
             Choose(knife,editing.Knife); FillPaint(knifePaint,knives,Id(knife)); Choose(knifePaint,editing.KnifePaint);
             Choose(glove,editing.Glove); FillPaint(glovePaint,gloves,Id(glove)); Choose(glovePaint,editing.GlovePaint);
             Choose(musicKit,editing.Music); Choose(agentT,editing.AgentT); Choose(agentCT,editing.AgentCT);
-            crosshair.Text=editing.Crosshair??""; Choose(weapon,0); SelectWeaponPaint(); FillWeaponList();
+            crosshair.Text=editing.Crosshair??"";
+            SelectWeaponPaint(); FillWeaponList();
         }
+        private void ResetAppearance(bool defaults)
+        {
+            int choice = defaults ? Loadout.None : 0;
+            editing.Knife = editing.Glove = editing.Music = editing.AgentT = editing.AgentCT = choice;
+            editing.KnifePaint = editing.GlovePaint = choice;
+            editing.DefaultWeapons = defaults;
+            editing.Weapons.Clear();
+            editing.Stickers.Clear();
+            editing.Charms.Clear();
+            editing.Crosshair = crosshair.Text.Trim();
+            if (profiles.SelectedIndex == 1) playerSkins.Checked = true;
+            ReadProfile();
+        }
+
         private void CreateProfile()
         {
             string n=name.Text.Trim();
@@ -235,16 +280,21 @@ namespace BotUpdater
         private void SelectWeaponPaint()
         {
             string key=Id(weapon).ToString();
-            int p; if(!editing.Weapons.TryGetValue(key,out p)) p=0;
+            int p; if(!editing.Weapons.TryGetValue(key,out p)) p=defaultWeapons.Checked ? Loadout.None : 0;
             Choose(weaponPaint,p);
-            List<int> list; stickers.Text=editing.Stickers.TryGetValue(key,out list)?(list.Count==0?"0":string.Join(",",list)):"";
+            List<int> list;
+            bool hasStickers = editing.Stickers.TryGetValue(key,out list);
+            noStickers.Checked = hasStickers && list.Count == 0;
+            stickers.Text = hasStickers ? string.Join(",",list) : "";
+            charm.Enabled = noStickers.Enabled = p != Loadout.None;
+            stickers.Enabled = noStickers.Enabled && !noStickers.Checked;
             int c; Choose(charm,editing.Charms.TryGetValue(key,out c)?c:-1);
         }
         private void SetWeapon()
         {
             int w=Id(weapon),p=Id(weaponPaint); if(w<=0) return;
             var list=new List<int>();
-            if(stickers.Text.Trim()!=""&&stickers.Text.Trim()!="0")
+            if(p != Loadout.None && !noStickers.Checked && stickers.Text.Trim()!=""&&stickers.Text.Trim()!="0")
             {
                 foreach(var s in stickers.Text.Split(','))
                 {
@@ -255,8 +305,17 @@ namespace BotUpdater
                 }
             }
             string key=w.ToString();
-            if(p>0) editing.Weapons[key]=p; else editing.Weapons.Remove(key);
-            if(stickers.Text.Trim()!="") editing.Stickers[key]=list; else editing.Stickers.Remove(key);
+            if (p == Loadout.None)
+            {
+                editing.Weapons[key] = Loadout.None;
+                editing.Stickers.Remove(key);
+                editing.Charms.Remove(key);
+                SelectWeaponPaint();
+                FillWeaponList();
+                return;
+            }
+            if(p>0 || defaultWeapons.Checked) editing.Weapons[key]=p; else editing.Weapons.Remove(key);
+            if(noStickers.Checked || stickers.Text.Trim()!="") editing.Stickers[key]=list; else editing.Stickers.Remove(key);
             if(Id(charm)>=0) editing.Charms[key]=Id(charm); else editing.Charms.Remove(key);
             FillWeaponList();
         }
@@ -269,9 +328,9 @@ namespace BotUpdater
                 var group=weapons.FirstOrDefault(g=>g.Item.Id==id);
                 int p; editing.Weapons.TryGetValue(key,out p);
                 var paint=group==null?null:group.Paints.FirstOrDefault(item=>item.Id==p);
-                var description=(group==null?key:group.Item.Label)+"  ·  "+(paint==null?"随机涂装":paint.Label);
+                var description=(group==null?key:group.Item.Label)+"  ·  "+(p==Loadout.None ? NoneLabel : paint==null?"随机涂装":paint.Label);
                 if(editing.Stickers.ContainsKey(key)) description+="  ·  贴纸 "+editing.Stickers[key].Count;
-                if(editing.Charms.ContainsKey(key)) description+="  ·  挂件 #"+editing.Charms[key];
+                if(editing.Charms.ContainsKey(key)) description+=editing.Charms[key]==0 ? "  ·  无挂件" : "  ·  挂件 #"+editing.Charms[key];
                 weaponList.Items.Add(new Option(id,description));
             }
         }

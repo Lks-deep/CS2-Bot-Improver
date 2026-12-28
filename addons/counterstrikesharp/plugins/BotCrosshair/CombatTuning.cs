@@ -1,4 +1,6 @@
 using BotControllerApi;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Utils;
 using CounterStrikeSharp.API;
 
 namespace BotCrosshair;
@@ -60,22 +62,70 @@ public sealed partial class BotCrosshair
         return state.View.Advance(goal, dt, preAim, ref state.Velocity, speed, acceleration);
     }
 
-    private bool ReadyToFire(State state, float error, float tolerance, bool automatic, float now)
+    private int sprayShots, tapShots;
+
+    private bool ReadyToFire(State state, float error, float tolerance, float now)
     {
+        if (state.Spray && state.SprayShots > 0 && now - state.LastShot < 0.28f) return true;
         if (now < state.ReactUntil || error > tolerance)
         {
             state.FireReadyAt = 0;
-            if (error > tolerance * 1.8f) state.BurstEnds = 0;
             return false;
         }
         if (state.FireReadyAt == 0) state.FireReadyAt = now + Seconds("AttackDelay");
-        if (now < state.FireReadyAt || now < state.NextBurst || now < state.NextShot) return false;
-        if (!automatic) return true;
-        float strength = Ratio("Firepower");
-        if (state.BurstEnds == 0) state.BurstEnds = now + Seconds("BurstLength") * (0.55f + 0.9f * strength);
-        if (now < state.BurstEnds) return true;
-        state.BurstEnds = 0;
-        state.NextBurst = now + Seconds("BurstRest") * (1.45f - 0.9f * strength);
-        return now >= state.NextBurst;
+        return now >= state.FireReadyAt && now >= state.NextShot;
+    }
+
+    private void ControlFire(int slot, State state, CCSWeaponBase weapon, bool ready, float now)
+    {
+        if (weapon.VData?.GearSlot is not (gear_slot_t.GEAR_SLOT_RIFLE or gear_slot_t.GEAR_SLOT_PISTOL) ||
+            weapon.InReload || weapon.Clip1 <= 0 || !ready)
+        {
+            StopFiring(slot, state);
+            SetFireBlock(slot, state, true);
+            return;
+        }
+        SetFireBlock(slot, state, false);
+        if (!state.AutomaticFirearm || now < state.RenewFirePress ||
+            state.FirePress <= 0 && weapon.NextPrimaryAttackTick > Server.TickCount) return;
+        long press = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Attack, 550);
+        if (press <= 0) return;
+        if (state.FirePress > 0) controller.CancelUsercmdInjection(slot, state.FirePress);
+        state.FirePress = press;
+        state.RenewFirePress = now + 0.35f;
+    }
+
+    private void OnCombatShot(int slot, State state, float now)
+    {
+        state.LastShot = now;
+        if (state.Spray)
+        {
+            state.SprayShots++;
+            sprayShots++;
+            return;
+        }
+        if (state.AutomaticFirearm)
+        {
+            tapShots++;
+            StopFiring(slot, state);
+            SetFireBlock(slot, state, true);
+            state.NextShot = now + Seconds("BurstLength") + Seconds("BurstRest") * (1.45f - 0.9f * Ratio("Firepower"));
+        }
+        else state.NextShot = now + 0.055f + 0.15f * (1f - Ratio("Firepower"));
+    }
+
+    private void StopFiring(int slot, State state)
+    {
+        if (state.FirePress > 0) controller!.CancelUsercmdInjection(slot, state.FirePress);
+        state.FirePress = 0;
+        state.RenewFirePress = 0;
+        state.SprayShots = 0;
+    }
+
+    private static Aim Compensate(Aim target, QAngle punch, float recoil)
+    {
+        // The engine computes a different pitch and yaw for each shot and weapon.
+        float scale = Math.Clamp(recoil / 3f, 0f, 1f) * 0.88f;
+        return new(Math.Clamp(target.Pitch - punch.X * scale, -89, 89), Aim.Wrap(target.Yaw - punch.Y * scale));
     }
 }
