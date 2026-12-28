@@ -1,14 +1,30 @@
 param($Metadata, $Options, [string]$Output)
 
-# Use the pinned upstream lineups, release positions and projectile velocities.
-# Keep the previously requested fix for real flash blindness.
+# Use the pinned lineup selection and cooldowns with engine-owned grenade inventory.
 $source = 'addons/counterstrikesharp/plugins/NadeSystem'
+$inventoryReplay = Get-Content -Raw "$PSScriptRoot/NadeInventoryReplay.cs.inc"
 $trees = @(foreach ($file in Get-ChildItem $source -Filter '*.cs') {
+    if ($file.Name -in @('NadeSystemPlugin.SpecialGrenades.cs','NadeSystemPlugin.Audio.cs')) { continue }
     $s = [IO.File]::ReadAllText($file.FullName)
     if ($file.Name -eq 'NadeSystemPlugin.Lifecycle.cs') {
-        $before = 'RegisterEventHandler<EventPlayerBlind>(OnPlayerBlind);'
-        if (!$s.Contains($before)) { throw 'Upstream blindness hook changed' }
-        $s = $s.Replace($before, '// Keep the engine blind event and visual duration.')
+        foreach ($before in 'RegisterEventHandler<EventPlayerBlind>(OnPlayerBlind);',
+            'RegisterEventHandler<EventBombBegindefuse>(OnBombBeginDefuse);',
+            'RegisterEventHandler<EventBombBeginplant>(OnBombBeginPlant);',
+            'RegisterEventHandler<EventPlayerHurt>(OnPlayerHurt);') {
+            if (!$s.Contains($before)) { throw "Upstream grenade hook changed: $before" }
+            $s = $s.Replace($before, '')
+        }
+    }
+    if ($file.Name -eq 'NadeSystemPlugin.Replay.cs') {
+        $limit = $s.IndexOf('// ── Account check')
+        if ($limit -lt 0) { throw 'Upstream grenade limits changed' }
+        $s = $s.Substring(0, $limit) + $inventoryReplay
+    }
+    if ($file.Name -eq 'NadeSystemPlugin.ZoneDetection.cs') {
+        $start = $s.IndexOf('// DECOY: handled entirely here')
+        $end = $s.IndexOf('// Not DECOY')
+        if ($start -lt 0 -or $end -le $start) { throw 'Upstream decoy path changed' }
+        $s = $s.Remove($start, $end - $start).Insert($start, "if (gtype == `"decoy`") continue;`r`n                ")
     }
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($s, $null, $file.Name)
 })

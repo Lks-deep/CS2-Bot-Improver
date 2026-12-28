@@ -46,6 +46,8 @@ public sealed partial class BotCrosshair
                 var run = pair.Value.Follow!;
                 cmd.ReplyToCommand($"正在模仿：{learningBots.GetValueOrDefault(pair.Key,$"BOT {pair.Key}")}，已跟随 {run.Applied} 帧。");
             }
+            foreach (var pair in lastLearnedByBot.OrderBy(pair=>pair.Key))
+                cmd.ReplyToCommand("已执行：" + pair.Value);
             cmd.ReplyToCommand("最近开局：" + lastSpawnLearning);
             cmd.ReplyToCommand("最近路段：" + lastLearning);
         });

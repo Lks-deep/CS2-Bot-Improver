@@ -130,7 +130,7 @@ internal static class RouteChecks
         var aFire = new Reports();
         aFire.HeardAttack(21, new(1504, 576, -75), 4.9f);
         aFire.HeardAttack(21, new(1510, 580, -75), 5f);
-        aFire.ObserveCtRadar(21, new(1510, 580, -75), 5f);
+        aFire.ObserveRadar(3, 21, new(1510, 580, -75), 5f);
         Expect(aFire.SitePressure(5) == null, "One A Long Pit shooter is counted once across gunshots and sightings");
         aFire.HeardAttack(22, new(811, 977, 3), 5f);
         Expect(aFire.SitePressure(5) == true && aFire.SitePressure(8.1f) == null,
@@ -139,8 +139,8 @@ internal static class RouteChecks
         aFire.HeardAttack(24, new(-1964, 1651, 36), 5f);
         Expect(aFire.SitePressure(5.5f) == null, "Opposite site pressure keeps defenders in place");
         var radar = new Reports();
-        radar.ObserveCtRadar(1, new(-1936, 2208, 3), 5);
-        radar.ObserveCtRadar(2, new(-1936, 2208, 3), 5);
+        radar.ObserveRadar(3, 1, new(-1936, 2208, 3), 5);
+        radar.ObserveRadar(3, 2, new(-1936, 2208, 3), 5);
         Expect(radar.SiteSightings(false, 5, out inside) == 2 && inside && radar.NextCall(3, 5.4f) == null,
             "Two human-spotted opponents inform CT rotations without fabricating a bot call");
         foreach (byte side in new byte[] { 2, 3 })

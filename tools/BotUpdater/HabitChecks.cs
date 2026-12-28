@@ -31,6 +31,10 @@ internal static class HabitChecks
             routes = RecordedRoutes.Load(folder,"de_dust2");
             Check(routes.FromSpawn(2,new(),role)==null && routes.FromSpawn(2,new(),role with {Grenade=43})!=null,
                 "Flash support and entry clips have distinct roles");
+            File.WriteAllLines(stem+".csv", new[]{"header"}.Concat(Enumerable.Range(0,1900).Select(i =>
+                FormattableString.Invariant($"{i/64f:F5},{i*3},0,0,0,0,192,{(i==130?1:0)},0,0,0,{(i is >= 126 and < 140?43:9001)},1,0"))));
+            Check(RecordedRoutes.Load(folder,"de_dust2").AtSpawn(2,new())?.Run.Frames.Length==1900,
+                "An opening keeps the movement after a flash and beyond the old 24-second cutoff");
             File.WriteAllText(stem+".meta.json",JsonSerializer.Serialize(info with { Spawn=new(210,0,0) }));
             Check(RecordedRoutes.Load(folder,"de_dust2").OpeningCount==0,"Reject mid-round continuations");
         }

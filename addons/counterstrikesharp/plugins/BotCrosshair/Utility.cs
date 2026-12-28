@@ -77,6 +77,7 @@ public sealed partial class BotCrosshair
         StopActions(slot, state);
         state.FlashStart = state.UtilityEquippedAt = 0;
         state.InventoryAim = null;
+        state.Lineup = null;
         state.ThrowReleased = false;
         state.PinReadyAt = 0;
         EndThrowButtons(slot,state);

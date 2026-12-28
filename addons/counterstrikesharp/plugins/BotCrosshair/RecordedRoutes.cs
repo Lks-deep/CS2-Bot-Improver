@@ -70,8 +70,9 @@ internal sealed partial class RecordedRoutes
             var f = new Frame(time,new(x,y,z),new(pitch,yaw),buttons,Weapon(def),forward,left);
             if (collecting)
             {
-                if (time > 24 || (buttons & 1) != 0 || (!WalkWeapon(f.Gun) && f.Gun is not (43 or 44 or 45 or 46 or 47 or 48)) ||
-                    (opening.Count > 0 && (time <= opening[^1].Time || time-opening[^1].Time > 0.04f ||
+                bool utility = f.Gun is 43 or 44 or 45 or 46 or 47 or 48;
+                if (((buttons & 1) != 0 && !utility) || (!WalkWeapon(f.Gun) && !utility) ||
+                    (opening.Count > 0 && (time <= opening[^1].Time || time-opening[^1].Time > 0.085f ||
                     Vector3.DistanceSquared(opening[^1].Pos,f.Pos)>32*32))) collecting=false;
                 else opening.Add(f);
             }

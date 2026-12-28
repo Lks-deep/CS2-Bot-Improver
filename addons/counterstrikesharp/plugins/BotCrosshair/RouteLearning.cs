@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Threading.Tasks;
+using BotControllerApi;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using Microsoft.Extensions.Logging;
@@ -15,6 +16,7 @@ public sealed partial class BotCrosshair
     private string lastSpawnLearning = "本地图还没有执行出生点模仿";
     private string lastLearning = "本地图还没有实际跟随";
     private readonly Dictionary<int,string> learningBots = new();
+    private readonly Dictionary<int,string> lastLearnedByBot = new();
 
     private void LogLearning(int slot, RouteFollow run)
     {
@@ -37,7 +39,8 @@ public sealed partial class BotCrosshair
         public Vector3 Goal = goal;
         public bool FromSpawn;
         public int LastWeapon;
-        public long Move,Buttons;
+        public long WeaponLock;
+        public long Move, Buttons, ReleasedButtons;
         public int Applied;
         public double PositionError, AngleError;
         public ulong Held;
@@ -65,6 +68,8 @@ public sealed partial class BotCrosshair
         if(s.Follow is not {} f) return;
         if(f.Move>0) controller!.CancelUsercmdMovement(slot,f.Move);
         if(f.Buttons>0) controller!.CancelUsercmdInjection(slot,f.Buttons);
+        if(f.ReleasedButtons>0) controller!.CancelUsercmdSuppression(slot,f.ReleasedButtons);
+        if(f.WeaponLock>0) controller!.ReleaseLock(slot,f.WeaponLock);
         if (Utilities.GetPlayerFromSlot(slot)?.PlayerPawn.Value is { IsValid:true, Bot:{} bot } pawn && pawn.Handle==s.Pawn)
         {
             s.View=ReadView(pawn);
@@ -75,11 +80,9 @@ public sealed partial class BotCrosshair
         {
             string name = learningBots.GetValueOrDefault(slot, $"BOT {slot}");
             lastLearning = $"{name} · {f.Applied} 帧 · 平均位置偏差 {f.PositionError/f.Applied:F1} · 视角偏差 {f.AngleError/f.Applied:F1}° · {reason}";
+            lastLearnedByBot[slot] = lastLearning;
             if (f.FromSpawn) lastSpawnLearning = lastLearning;
             Logger.LogInformation("[Studio Learning] {Result}", lastLearning);
-            if (f.FromSpawn && Utilities.GetPlayerFromSlot(0) is { IsBot:false } host &&
-                Utilities.GetPlayerFromSlot(slot)?.TeamNum == host.TeamNum)
-                host.PrintToChat("[Studio] " + lastLearning);
         }
         learningBots.Remove(slot);
         s.Follow=null;
@@ -130,6 +133,11 @@ public sealed partial class BotCrosshair
             StopOpeningRun(slot,s);
             StopTravelRun(slot,s);
             StopFollowingSteps(slot,s);
+            if (s.HopBlock > 0)
+            {
+                controller!.CancelUsercmdSuppression(slot,s.HopBlock);
+                s.HopBlock=0;
+            }
             UnlockKnife(slot,s);
             s.View=ReadView(pawn);
             s.Velocity=Vector2.Zero;
@@ -150,20 +158,36 @@ public sealed partial class BotCrosshair
         }
         var k=frames[f.Index];
         var error=k.Pos-pos;
-        if(f.Index+1==frames.Length || (!f.FromSpawn && k.Gun!=RecordedRoutes.Weapon(gun)) || error.LengthSquared()>62*62 ||
-            MathF.Abs(error.Z)>36 || (!f.FromSpawn && bot.IsStuck) || bot.IsOpeningDoor)
+        bool missingWeapon=!f.FromSpawn && k.Gun!=RecordedRoutes.Weapon(gun) && !WeaponAvailable(pawn,k.Gun);
+        if(f.Index+1==frames.Length || missingWeapon ||
+            error.LengthSquared()>75*75 || MathF.Abs(error.Z)>42)
         {
             string reason = f.Index+1==frames.Length ? "录制结束" :
-                bot.IsOpeningDoor ? "正在开门" : !f.FromSpawn && bot.IsStuck ? "原生导航报告卡住" :
-                !f.FromSpawn && k.Gun!=RecordedRoutes.Weapon(gun) ? "武器变化" : $"位置偏差 {error.Length():F1}";
+                missingWeapon ? "录制所用武器已不在背包" : $"位置偏差 {error.Length():F1}";
             LeaveRoute(slot,s,reason);
             return false;
         }
-        if (f.FromSpawn && k.Gun != f.LastWeapon)
+        if (k.Gun != f.LastWeapon)
         {
             f.LastWeapon = k.Gun;
-            if (k.Gun is not (43 or 44 or 45 or 46 or 47 or 48) && RecordedRoutes.Weapon(gun) != k.Gun && WeaponAvailable(pawn,k.Gun))
-                controller!.SwitchBotWeapon(slot,k.Gun);
+            if (f.WeaponLock > 0) controller!.ReleaseLock(slot,f.WeaponLock);
+            f.WeaponLock = 0;
+            if (k.Gun is not (43 or 44 or 45 or 46 or 47 or 48) && WeaponAvailable(pawn,k.Gun) &&
+                controller!.GetWeaponLock(slot)==LockTarget.None)
+            {
+                if (RecordedRoutes.Weapon(gun)!=k.Gun) controller.SwitchBotWeapon(slot,k.Gun);
+                var item=pawn.WeaponServices?.MyWeapons.Select(h=>h.Value)
+                    .Where(w=>w is { IsValid:true }).Select(w=>new CCSWeaponBase(w!.Handle))
+                    .FirstOrDefault(w=>RecordedRoutes.Weapon(w.AttributeManager.Item.ItemDefinitionIndex)==k.Gun);
+                LockTarget target=item?.VData?.GearSlot switch
+                {
+                    gear_slot_t.GEAR_SLOT_RIFLE=>LockTarget.Slot1,
+                    gear_slot_t.GEAR_SLOT_PISTOL=>LockTarget.Slot2,
+                    gear_slot_t.GEAR_SLOT_KNIFE=>LockTarget.Slot3,
+                    _=>LockTarget.None
+                };
+                if (target!=LockTarget.None) f.WeaponLock=controller.AcquireLock(slot,target);
+            }
         }
         if (!f.FromSpawn && Vector3.DistanceSquared(f.Goal, goal) > 96 * 96)
         {
@@ -197,12 +221,19 @@ public sealed partial class BotCrosshair
         if(f.Move<=0) f.Move=controller!.StartUsercmdMovement(slot,forward,side);
         else if(!controller!.UpdateUsercmdMovement(slot,f.Move,forward,side)){LeaveRoute(slot,s);return false;}
         if(f.Move<=0){LeaveRoute(slot,s);return false;}
-        ulong mask=(k.Buttons | (edge & (ulong)PlayerButtons.Jump)) & (ulong)(PlayerButtons.Jump|PlayerButtons.Duck|PlayerButtons.Speed);
+        const ulong movementButtons = (ulong)(PlayerButtons.Jump | PlayerButtons.Duck | PlayerButtons.Speed);
+        ulong mask=(k.Buttons | (edge & (ulong)PlayerButtons.Jump)) & movementButtons;
         if ((mask & (ulong)PlayerButtons.Speed) != 0)
         {
             StopOpeningRun(slot,s);
             StopTravelRun(slot,s);
             StopFollowingSteps(slot,s);
+        }
+        if (mask != f.Held || f.ReleasedButtons == 0 && mask != movementButtons)
+        {
+            if (f.ReleasedButtons > 0) controller!.CancelUsercmdSuppression(slot,f.ReleasedButtons);
+            ulong released = movementButtons & ~mask;
+            f.ReleasedButtons = released == 0 ? 0 : controller!.StartUsercmdSuppression(slot,released);
         }
         if(mask!=f.Held || (mask!=0 && now>=f.Renew))
         {

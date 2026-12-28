@@ -390,7 +390,7 @@ public sealed partial class BotCrosshair
     {
         if (!studio.Allows("Spin") || !studio.SpinJump || (controller!.GetWeaponLock(slot) != LockTarget.None && state.KnifeToken <= 0) ||
             weapon.VData?.GearSlot != gear_slot_t.GEAR_SLOT_KNIFE || FindGun(pawn)<=0 ||
-            movement.Length()<130 || pawn.ViewOffset.Z < 55 || pawn.Bot?.IsCrouching == true || pawn.GroundEntity?.IsValid!=true || now<state.NextAction ||
+            movement.Length()<130 || pawn.ViewOffset.Z < 55 || pawn.Bot?.IsCrouching == true || pawn.GroundEntity?.IsValid!=true || now<state.NextAction || state.HopBlock>0 ||
             target.Length()>720 || Math.Abs(ReadView(pawn).OffsetTo(Aim.Toward(target)).Y)>55 ||
             Random.Shared.Next(100)>=studio.Value("SpinChance")) return false;
         var along=Vector3.Normalize(movement);
@@ -415,6 +415,28 @@ public sealed partial class BotCrosshair
         state.NextAction = now + 12f + Random.Shared.NextSingle() * 8f;
         spinJumps++;
         return true;
+    }
+
+    private int repeatedHopsBlocked;
+
+    private void TrackNativeHop(int slot, State state, CCSPlayerPawn pawn, bool grounded, float now)
+    {
+        bool takeoff = state.WasGrounded && !grounded && pawn.AbsVelocity.Z > 130;
+        state.WasGrounded = grounded;
+        Vector3 position = Position(pawn.AbsOrigin!);
+        var travel = new Vector2(position.X,position.Y) - state.HopOrigin;
+        if (state.HopBlock > 0 && (now >= state.HopBlockedUntil && travel.LengthSquared() > 95*95 || state.Follow != null))
+        {
+            controller!.CancelUsercmdSuppression(slot,state.HopBlock);
+            state.HopBlock = 0;
+        }
+        if (!takeoff || state.HopBlock > 0 || state.Follow != null || state.Action == Spin || state.JumpReportAt > now)
+            return;
+        // Let the engine clear one obstacle. Give it another attempt after it has moved away.
+        state.HopBlock = controller!.StartUsercmdSuppression(slot,(ulong)PlayerButtons.Jump);
+        state.HopOrigin = new(position.X,position.Y);
+        state.HopBlockedUntil = now + 1.45f;
+        if (state.HopBlock > 0) repeatedHopsBlocked++;
     }
 
     private void StartShoulder(int slot, State state, Vector3 eye, Aim aim, float now, Func<Vector3, float> trace, WeaponHabit? habit)

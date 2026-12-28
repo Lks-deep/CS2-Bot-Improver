@@ -69,7 +69,7 @@ public sealed partial class BotCrosshair
         return state.View.Advance(goal, dt, preAim, ref state.Velocity, speed, acceleration);
     }
 
-    private int sprayShots, tapShots;
+    private int sprayShots, tapShots, scoutShots;
 
     private bool ReadyToFire(State state, float error, float tolerance, float now)
     {
@@ -93,17 +93,18 @@ public sealed partial class BotCrosshair
             return;
         }
         SetFireBlock(slot, state, false);
-        if (!state.AutomaticFirearm || now < state.RenewFirePress ||
+        if (now < state.RenewFirePress ||
             state.FirePress <= 0 && weapon.NextPrimaryAttackTick > Server.TickCount) return;
-        long press = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Attack, 550);
+        long press = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Attack, state.AutomaticFirearm ? 550 : 96);
         if (press <= 0) return;
         if (state.FirePress > 0) controller.CancelUsercmdInjection(slot, state.FirePress);
         state.FirePress = press;
-        state.RenewFirePress = now + 0.35f;
+        state.RenewFirePress = now + (state.AutomaticFirearm ? 0.35f : 0.16f);
     }
 
-    private void OnCombatShot(int slot, State state, float now)
+    private void OnCombatShot(int slot, State state, float now, bool scout)
     {
+        if (scout) scoutShots++;
         state.LastShot = now;
         if (state.Spray)
         {
@@ -111,14 +112,12 @@ public sealed partial class BotCrosshair
             sprayShots++;
             return;
         }
-        if (state.AutomaticFirearm)
-        {
-            tapShots++;
-            StopFiring(slot, state);
-            SetFireBlock(slot, state, true);
-            state.NextShot = now + Seconds("BurstLength") + Seconds("BurstRest") * (1.45f - 0.9f * Ratio("Firepower"));
-        }
-        else state.NextShot = now + 0.055f + 0.15f * (1f - Ratio("Firepower"));
+        tapShots++;
+        StopFiring(slot, state);
+        SetFireBlock(slot, state, true);
+        state.NextShot = now + (state.AutomaticFirearm
+            ? Seconds("BurstLength") + Seconds("BurstRest") * (1.45f - 0.9f * Ratio("Firepower"))
+            : 0.055f + 0.15f * (1f - Ratio("Firepower")));
     }
 
     private void StopFiring(int slot, State state)

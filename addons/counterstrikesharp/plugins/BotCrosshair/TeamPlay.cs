@@ -93,21 +93,24 @@ public sealed partial class BotCrosshair
             timeLeft = (int)(bomb.C4Blow - now);
             if (bomb.BombTicking && bomb.AbsOrigin is { } at) plantPosition = Position(at);
         }
-        if (dust2 && !planted)
+        if (dust2)
         {
-            ulong humanObservers = 0;
+            ulong terroristObservers = 0, ctObservers = 0;
             foreach (var p in active)
-                if (!p.IsBot && p.TeamNum == 3 && p.Slot is >= 0 and < 64) humanObservers |= 1UL << p.Slot;
-            if (humanObservers != 0)
-                foreach (var t in active)
+                if (p.Slot is >= 0 and < 64)
                 {
-                    if (t.TeamNum != 2 || t.PlayerPawn.Value is not { IsValid: true } enemy) continue;
-                    var spotted = enemy.EntitySpottedState;
-                    var mask = spotted.SpottedByMask;
-                    if (!spotted.Spotted || mask.Length < 2 || ((mask[0] | ((ulong)mask[1] << 32)) & humanObservers) == 0 ||
-                        enemy.AbsOrigin is not { } where) continue;
-                    reports.ObserveCtRadar(enemy.Handle, Position(where), now);
+                    if (p.TeamNum == 2) terroristObservers |= 1UL << p.Slot;
+                    else ctObservers |= 1UL << p.Slot;
                 }
+            foreach (var p in active)
+            {
+                if (p.PlayerPawn.Value is not { IsValid:true, AbsOrigin: { } where } enemy) continue;
+                var mask = enemy.EntitySpottedState.SpottedByMask;
+                ulong opposingObservers = p.TeamNum == 2 ? ctObservers : terroristObservers;
+                if (mask.Length < 2 || ((mask[0] | ((ulong)mask[1] << 32)) & opposingObservers) == 0) continue;
+                reports.ObserveRadar(p.TeamNum == 2 ? (byte)3 : (byte)2, enemy.Handle, Position(where), now);
+                radarContacts++;
+            }
         }
         if (studio.Allows("Attack") && dust2 && moveTo != null) CoordinateAttackers(active, now, plantPosition);
         UpdateIntentChat(active,now);
@@ -253,7 +256,7 @@ public sealed partial class BotCrosshair
                 SayFor(pawn.TeamNum, slot, ct ? "刚跳看暗道，暂时没看到人。" : "刚跳看中路，暂时没看到人。");
             return;
         }
-        if (now - openingStarted > 9f || state.JumpReportAt > 0 || danger || !grounded || pawn.IsScoped || pawn.ViewOffset.Z < 55 ||
+        if (now - openingStarted > 9f || state.JumpReportAt > 0 || state.HopBlock > 0 || danger || !grounded || pawn.IsScoped || pawn.ViewOffset.Z < 55 ||
             pawn.Bot is not { IsCrouching:false } || state.ActionButton > 0 ||
             state.Action != 0 || state.OpeningWaiting ||
             jumpTeams.Contains(pawn.TeamNum)) return;

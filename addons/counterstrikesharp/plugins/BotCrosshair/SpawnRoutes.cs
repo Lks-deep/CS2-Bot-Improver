@@ -51,8 +51,7 @@ internal sealed partial class RecordedRoutes
         return best;
     }
 
-    // One normal BOT can use a real opening directly from its own spawn, even
-    // when the generated round plan would send it to a different lane.
+    // A bot can use an opening recorded at its own spawn.
     public Entry? AtSpawn(int team, Vector3 pos)
     {
         Opening? best = null;
@@ -60,7 +59,8 @@ internal sealed partial class RecordedRoutes
         foreach (var opening in starts)
         {
             float distance = Vector3.DistanceSquared(pos,opening.Run.Frames[0].Pos);
-            if (team != opening.Team || distance >= nearest || Math.Abs(pos.Z-opening.Spawn.Z)>12) continue;
+            if (team != opening.Team || distance > nearest || Math.Abs(pos.Z-opening.Spawn.Z)>12) continue;
+            if (best != null && distance == nearest && opening.Run.Frames.Length <= best.Run.Frames.Length) continue;
             best = opening;
             nearest = distance;
         }

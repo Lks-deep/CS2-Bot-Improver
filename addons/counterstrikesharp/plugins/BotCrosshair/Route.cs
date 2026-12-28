@@ -174,10 +174,10 @@ internal sealed class Reports
         seen[key] = new(point, now, first, reporter, place, awp);
     }
 
-    public void ObserveCtRadar(nint enemy, Vector3 point, float now)
+    public void ObserveRadar(byte team, nint enemy, Vector3 point, float now)
     {
-        if (seen.TryGetValue((3, enemy), out var last) && last.Reporter >= 0 && now - last.Time < 0.85f) return;
-        Observe(3, enemy, point, now, place: Dust2.Callout(point));
+        if (seen.TryGetValue((team, enemy), out var last) && last.Reporter >= 0 && now - last.Time < 0.85f) return;
+        Observe(team, enemy, point, now, place: Dust2.Callout(point));
     }
 
     public Call? NextCall(byte team, float now)

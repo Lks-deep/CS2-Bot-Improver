@@ -144,20 +144,12 @@ public sealed partial class BotCrosshair
                     HasWeapon(players[r.Key].PlayerPawn.Value!, 9));
                 if (sniper.Value.Name != null) assigned[sniper.Key] = DustOpenings.SuicideAwp;
             }
-            // Prefer a real recording of one spawn per side. Preserve the other
-            // team assignments; the learned prefix itself determines this bot's destination.
-            var recorded = studio.ApplyHabits && studio.Allows("Spawn")
-                ? assigned.Keys.Select(slot => (Slot:slot,
-                    Entry:routes.AtSpawn(team.Key, Position(players[slot].PlayerPawn.Value!.AbsOrigin!))))
-                    .Where(x => x.Entry.HasValue)
-                    .OrderBy(x => Vector3.DistanceSquared(Position(players[x.Slot].PlayerPawn.Value!.AbsOrigin!),
-                        x.Entry!.Value.Run.Frames[0].Pos)).ToArray() : [];
-            int learnedSlot = recorded.Length == 0 ? -1 : recorded[0].Slot;
             foreach (var entry in assigned)
             {
                 var pawn = players[entry.Key].PlayerPawn.Value!;
                 var job = new OpeningAssignment(entry.Value, pawn.Handle, team.Key, Position(pawn.AbsOrigin!));
-                if (entry.Key == learnedSlot) job.Sample = recorded[0].Entry;
+                if (studio.ApplyHabits && studio.Allows("Spawn"))
+                    job.Sample = routes.AtSpawn(team.Key, job.Spawn);
                 openings.Add(entry.Key, job);
             }
             if (assigned.Count > 0)

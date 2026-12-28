@@ -11,12 +11,14 @@ public sealed partial class BotCrosshair
     private readonly Dictionary<int, (byte Team, Vector3 Position, float Time)> footsteps = new();
     private readonly Dictionary<(byte Team, string Site), (float Last, float Said, int Count, bool Attack)> utility = new();
     private readonly Dictionary<byte, float> nextFootstepCall = new();
-    private readonly Dictionary<int, (uint Pawn, Vector3 Direction, float Until, bool Shot)> heard = new();
+    private readonly record struct HeardCue(uint Pawn, uint Source, Vector3 Direction, float Until,
+        int Priority, float Distance, bool Blocked);
+    private readonly Dictionary<int, HeardCue> heard = new();
     private readonly Dictionary<int, float> nextShotSound = new();
     private readonly Dictionary<int, (uint Pawn, Vector3 Pos)> gaitSamples = new();
     private readonly Dictionary<uint, float> lastStep = new();
     private float nextGaitSample;
-    private int heardSteps, heardShots, lossRotations;
+    private int heardSteps, heardShots, heardFriendlyShots, radarContacts, lossRotations;
     private float nextDefenseCheck;
     private readonly Dictionary<string, float> defenseCalls = new();
     private float nextRotation;
@@ -83,25 +85,42 @@ public sealed partial class BotCrosshair
 
     private void HearSound(CCSPlayerController source, Vector3 point, float now, bool shot, bool silenced)
     {
+        if (!studio.Allows("Sound") || source.PlayerPawn.Value is not { IsValid:true } shooter) return;
+        bool ctHeard = false;
         foreach (var listener in BotStudio.GameRoster.Players())
         {
-            if (listener.TeamNum == source.TeamNum || !EligibleBot(listener)) continue;
-            var ear = listener.PlayerPawn.Value!;
-            Vector3 pos = Position(ear.AbsOrigin!);
+            if (listener.Slot == source.Slot || listener.TeamNum is not (2 or 3) || !listener.PawnIsAlive ||
+                (listener.IsBot && !EligibleBot(listener)) ||
+                listener.PlayerPawn.Value is not { IsValid:true, AbsOrigin: { } at } ear) continue;
+            bool friendly = listener.TeamNum == source.TeamNum;
+            if (friendly && (!shot || !listener.IsBot) || !listener.IsBot && !shot) continue;
+            Vector3 pos = Position(at);
             float distance = Vector3.Distance(pos, point);
-            if (distance < 1f || distance > Dust2.SoundRange(shot, silenced, false)) continue;
+            if (distance < 1f || distance > (friendly ? 450 : Dust2.SoundRange(shot, silenced, false))) continue;
             var from = new CounterStrikeSharp.API.Modules.Utils.Vector(pos.X, pos.Y, pos.Z + ear.ViewOffset.Z);
             var to = new CounterStrikeSharp.API.Modules.Utils.Vector(point.X, point.Y, point.Z + 40);
             bool blocked = Trace.TraceEndShape(from, to, ear, World).Fraction < 0.96f;
-            if (distance > Dust2.SoundRange(shot, silenced, blocked) || (!shot && MathF.Abs(pos.Z - point.Z) > 130)) continue;
+            if (distance > Dust2.SoundRange(shot, silenced, blocked) || (!shot && MathF.Abs(pos.Z - point.Z) > 130) ||
+                (friendly && (blocked || MathF.Abs(pos.Z-point.Z) > 130))) continue;
+            if (shot && !friendly && listener.TeamNum == 3) ctHeard = true;
+            if (!listener.IsBot) continue;
+            int priority = shot ? friendly ? 1 : 2 : 0;
+            uint sourcePawn = shooter.EntityHandle.Raw;
             if (heard.TryGetValue(listener.Slot, out var prior) && prior.Pawn == ear.EntityHandle.Raw &&
-                prior.Until > now && prior.Shot && !shot) continue;
-            heard[listener.Slot] = (ear.EntityHandle.Raw, Dust2.SoundDirection(pos, point), now + (shot ? 1.45f : 1.15f), shot);
+                prior.Until > now && (prior.Priority > priority ||
+                    prior.Priority == priority && prior.Source != sourcePawn && prior.Distance < distance * 1.25f)) continue;
+            Vector3 direction = Dust2.SoundDirection(pos, point);
+            if (friendly)
+            {
+                float yaw = shooter.EyeAngles.Y * MathF.PI / 180f;
+                direction = Dust2.SoundDirection(pos,point + new Vector3(MathF.Cos(yaw),MathF.Sin(yaw),0) * 400);
+            }
+            heard[listener.Slot] = new(ear.EntityHandle.Raw, sourcePawn, direction, now + (friendly ? 0.55f : shot ? 1.25f : 1.05f),
+                priority, distance, blocked);
+            if (friendly) { heardFriendlyShots++; continue; }
             if (shot)
             {
                 heardShots++;
-                if (dust2 && listener.TeamNum == 3 && source.PlayerPawn.Value is { } shooter)
-                    reports.HeardAttack(shooter.Handle, point, now);
             }
             else heardSteps++;
             byte team = listener.TeamNum;
@@ -112,6 +131,7 @@ public sealed partial class BotCrosshair
                 nextFootstepCall[team] = now + 5f;
             }
         }
+        if (ctHeard && dust2) reports.HeardAttack(shooter.Handle, point, now);
     }
 
     private void RespondToSiteLoss(CCSPlayerController victim, CCSPlayerController? attacker)
