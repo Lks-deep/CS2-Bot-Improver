@@ -31,6 +31,10 @@ internal sealed class WeaponHabit
 
 internal static class HabitRecording
 {
+    internal sealed record ActionEvent(int Tick, string Action, string Weapon);
+    internal sealed record Point(float X, float Y, float Z);
+    internal sealed record ClipInfo(int Version, string Map, string Session, int Round, int Team, DateTime StartedAt,
+        int StartTick, float TickInterval, Point? Spawn, ActionEvent[] Events);
     internal sealed record Sight(int Gun, float X, float Y, float Z, float Heading, float Pitch, float Yaw);
     internal static List<Sight> LoadSights(string folder, string map)
     {
@@ -61,7 +65,7 @@ internal static class HabitRecording
         return File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<int, WeaponHabit>>(File.ReadAllText(path)) ?? new() : new();
     }
 
-    public static void Save(string folder, string map, string name, float interval, RecordingClip clip, List<(int Gun, float Speed)> shots)
+    public static void Save(string folder, string map, string name, float interval, RecordingClip clip, List<(int Gun, float Speed)> shots, ClipInfo? info = null)
     {
         Directory.CreateDirectory(folder);
         var habits = LoadHabits(folder);
@@ -111,6 +115,8 @@ internal static class HabitRecording
                     rows.WriteLine(FormattableString.Invariant($"{i*interval:F5},{p.OriginX:F2},{p.OriginY:F2},{p.OriginZ:F2},{p.Pitch:F3},{p.Yaw:F3},{speed:F2},{p.Buttons},{cmd.MouseDx},{cmd.MouseDy},{((cmd.Fields & 32) != 0 ? 1 : 0)},{tick.WeaponDefIndex},{cmd.ForwardMove:F3},{cmd.LeftMove:F3}"));
                 }
             }
+            if (info != null)
+                BotStudio.StudioSettings.SaveFile(stem + ".meta.json", JsonSerializer.Serialize(info));
             File.Move(stem + ".br.tmp", stem + ".br");
             File.Move(stem + ".csv.tmp", stem + ".csv");
             BotStudio.StudioSettings.SaveFile(Path.Combine(folder,"weapons.json"),JsonSerializer.Serialize(habits));

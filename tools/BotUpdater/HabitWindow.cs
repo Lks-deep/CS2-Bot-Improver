@@ -40,7 +40,7 @@ namespace BotUpdater
             settingsPath = Path.Combine(game, StudioSettings.PathInGame);
             folder = Path.Combine(Path.GetDirectoryName(settingsPath), "habits");
             Text = "操作学习与键位回放"; Font = StudioTheme.Type(10); BackColor = StudioTheme.Canvas;
-            ForeColor = StudioTheme.Text; ClientSize = new Size(820,535); FormBorderStyle = FormBorderStyle.FixedDialog;
+            ForeColor = StudioTheme.Text; ClientSize = new Size(820,582); FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; StartPosition = FormStartPosition.CenterParent;
             var saved = StudioSettings.Load(settingsPath);
             record.Checked = saved.RecordHabits; apply.Checked = saved.ApplyHabits;
@@ -55,7 +55,9 @@ namespace BotUpdater
                 } catch(Exception ex) { MessageBox.Show(this,ex.Message); }
             });
             StudioTheme.Put(this,clips,20,65,482,32); AddButton("刷新片段",514,62,110,Reload);
-            StudioTheme.Put(this,StudioTheme.Label("同地图自动学习",10),638,62,160,34);
+            AddButton("复制 BOT 复刻指令",635,62,162,CopyPlayback);
+            AddButton("复制停止指令",635,514,162,StopCommand);
+            StudioTheme.Put(this,StudioTheme.Label("选中片段 → 复制 BOT 复刻指令 → 同地图正式回合切观战 → 粘贴到控制台",9),20,514,609,34);
             string[] names = {"W","A","S","D","蹲","跳","静步","开火"};
             AddButton("下一个急停",635,115,161,delegate {
                 int at=stops.FindIndex(i=>i>timeline.Value);
@@ -88,6 +90,38 @@ namespace BotUpdater
             FormClosed += delegate { timer.Dispose(); };
             Reload();
         }
+        private void CopyPlayback()
+        {
+            string name = clips.SelectedItem as string;
+            if (name == null || !File.Exists(Path.Combine(folder,name + ".br")))
+            {
+                detail.Text = "需要同名的 .br 原始录制。请打开自动录制，打完一段路线再刷新。";
+                return;
+            }
+            if (name.Any(c => !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-')))
+            {
+                detail.Text = "录制文件名只能含英文字母、数字、横线和下划线。";
+                return;
+            }
+            CopyCommand("css_habit_replay " + name);
+        }
+
+        private void StopCommand() { CopyCommand("css_habit_replay stop"); }
+
+        private void CopyCommand(string command)
+        {
+            try
+            {
+                Pause();
+                Clipboard.SetText(command);
+                detail.Text = "已复制到剪贴板，切到观战后在游戏控制台粘贴。\n" + command;
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                detail.Text = "剪贴板暂时忙，请再点一次。";
+            }
+        }
+
         private void AddButton(string title,int x,int y,int width,Action action)
         {
             var b=StudioTheme.Button(title); StudioTheme.Put(this,b,x,y,width,34); b.Click+=delegate {action();};

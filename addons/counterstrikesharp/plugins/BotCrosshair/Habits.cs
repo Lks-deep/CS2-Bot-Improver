@@ -15,6 +15,13 @@ public sealed partial class BotCrosshair
     private string captureMap = "";
     private float captureInterval, retryCapture;
     private Task? writing;
+    private string captureSession = "";
+    private int captureRound, captureStart;
+    private byte captureTeam;
+    private uint observedSpawnPawn;
+    private HabitRecording.Point? observedSpawn, captureSpawn;
+    private DateTime captureStartedAt;
+    private readonly List<HabitRecording.ActionEvent> captureEvents = new();
     private Dictionary<int, WeaponHabit> learned = new();
     private List<HabitRecording.Sight> sights = new();
     private readonly List<(int Gun,float Speed)> shots = new();
@@ -33,7 +40,20 @@ public sealed partial class BotCrosshair
             if (mode == "off") { captureOverride = false; FinishCapture(); }
             cmd.ReplyToCommand($"学习录制 {(captureOverride ?? studio.RecordHabits ? "已开启" : "已关闭")}，{(captureSlot >= 0 ? "正在录制" : "等待存活的正式回合")}。");
         });
-        AddCommand("css_habit_replay", "Show how to enable recorded route learning", ReplayHabit);
+        AddCommand("css_habit_replay", "Execute a recording on a bot in local practice", ReplayHabit);
+        AddCommand("css_habit_list", "List recordings on this map", PlaybackList);
+        RegisterEventHandler<EventPlayerSpawn>((ev, _) =>
+        {
+            if (Host(ev.Userid) && ev.Userid!.PlayerPawn.Value is { AbsOrigin: { } at } pawn)
+            {
+                observedSpawnPawn = pawn.EntityHandle.Raw;
+                observedSpawn = new(at.X, at.Y, at.Z);
+            }
+            return HookResult.Continue;
+        });
+        RegisterEventHandler<EventWeaponReload>((ev, _) => NoteCaptureEvent(ev.Userid, "reload", ""));
+        RegisterEventHandler<EventGrenadeThrown>((ev, _) => NoteCaptureEvent(ev.Userid, "grenade_thrown", ev.Weapon));
+        RegisterEventHandler<EventItemEquip>((ev, _) => NoteCaptureEvent(ev.Userid, "equip", ev.Item));
         RegisterEventHandler<EventWeaponFire>((ev, _) =>
         {
             if (captureSlot >= 0 && ev.Userid is { IsValid: true } p && p.Slot == captureSlot &&
@@ -42,8 +62,16 @@ public sealed partial class BotCrosshair
                 var v = pawn.AbsVelocity;
                 shots.Add((new CCSWeaponBase(gun.Handle).AttributeManager.Item.ItemDefinitionIndex, MathF.Sqrt(v.X*v.X + v.Y*v.Y)));
             }
-            return HookResult.Continue;
+            if (playback is { } run && ev.Userid?.Slot == run.Slot) run.Shots++;
+            return NoteCaptureEvent(ev.Userid, "weapon_fire", ev.Weapon);
         });
+    }
+
+    private HookResult NoteCaptureEvent(CCSPlayerController? p, string type, string weapon)
+    {
+        if (captureSlot >= 0 && p?.Slot == captureSlot && p.PlayerPawn.Value?.EntityHandle.Raw == capturePawn)
+            captureEvents.Add(new(Server.TickCount, type, weapon));
+        return HookResult.Continue;
     }
 
     private void ReadHabits()
@@ -76,21 +104,31 @@ public sealed partial class BotCrosshair
             writing = null;
         }
         if (!localPractice || controller == null) return;
-        if (captureSlot < 0 && (!(captureOverride ?? studio.RecordHabits) || frozen || writing != null || Server.CurrentTime < retryCapture)) return;
+        if (captureSlot < 0 && (!(captureOverride ?? studio.RecordHabits) || frozen || Server.CurrentTime < retryCapture)) return;
         var p = Utilities.GetPlayerFromSlot(0);
         var pawn = p?.PlayerPawn.Value;
         if (!Host(p) || p!.TeamNum is not (2 or 3) || !p.PawnIsAlive || pawn is not { IsValid: true } || frozen || !(captureOverride ?? studio.RecordHabits))
         { FinishCapture(); return; }
         if (captureSlot >= 0)
         {
-            if (capturePawn != pawn.EntityHandle.Raw || !controller.IsRecording(0) || controller.RecordedTickCount(0) >= 4096)
-                FinishCapture();
-            return;
+            if (capturePawn == pawn.EntityHandle.Raw && controller.IsRecording(0) && controller.RecordedTickCount(0) < 4096)
+                return;
+            FinishCapture();
+            retryCapture = 0;
         }
         retryCapture = Server.CurrentTime + 0.5f;
         if (controller.IsRecording(0) || controller.IsReplaying(0) || !controller.SetReplayPawn(0, pawn.Handle) ||
             !controller.StartRecord(0, RecordStart.StopAfter(4096))) return;
         captureSlot = 0;
+        int round = Utilities.GetGameRules()?.TotalRoundsPlayed ?? -1;
+        if (captureSession.Length == 0 || captureRound != round || capturePawn != pawn.EntityHandle.Raw || captureMap != SafeMap(Server.MapName))
+            captureSession = Guid.NewGuid().ToString("N");
+        captureRound = round;
+        captureStart = Server.TickCount;
+        captureStartedAt = DateTime.UtcNow;
+        captureSpawn = observedSpawnPawn == pawn.EntityHandle.Raw ? observedSpawn : null;
+        captureTeam = p.TeamNum;
+        captureEvents.Clear();
         capturePawn = pawn.EntityHandle.Raw;
         captureMap = SafeMap(Server.MapName);
         captureInterval = Server.TickInterval;
@@ -108,13 +146,20 @@ public sealed partial class BotCrosshair
         var samples = shots.ToList();
         string folder = HabitFolder, map = captureMap, name = $"{map}_{DateTime.UtcNow:yyyyMMdd_HHmmss_fffffff}";
         float interval = captureInterval;
-        writing = Task.Run(() => HabitRecording.Save(folder, map, name, interval, clip, samples));
+        var info = new HabitRecording.ClipInfo(1, map, captureSession, captureRound, captureTeam, captureStartedAt,
+            captureStart, interval, captureSpawn, captureEvents.ToArray());
+        var previous = writing;
+        writing = Task.Run(async () =>
+        {
+            if (previous != null)
+            {
+                try { await previous; }
+                catch (Exception ex) { Logger.LogWarning(ex, "Previous practice recording could not be saved"); }
+            }
+            HabitRecording.Save(folder, map, name, interval, clip, samples, info);
+        });
     }
 
     private static string SafeMap(string name) => string.Concat(name.Select(c => char.IsAsciiLetterOrDigit(c) || c == '_' ? c : '-'));
 
-    private void ReplayHabit(CCSPlayerController? host, CommandInfo info)
-    {
-        if (Host(host)) info.ReplyToCommand("学习已改为自动跟随实录路线。请在 Studio 勾选「人机学习我的路线和准心」并保存，下一回合生效。");
-    }
 }

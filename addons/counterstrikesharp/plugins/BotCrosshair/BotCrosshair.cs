@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.11.0";
+    public override string ModuleVersion => "2.12.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -310,6 +310,7 @@ public sealed partial class BotCrosshair : BasePlugin
 
     private void Clear()
     {
+        StopPlayback("回合或地图已切换");
         reports.Clear();
         smokes.Clear();
         foreach (int slot in states.Keys.ToArray()) Release(slot);
@@ -342,6 +343,7 @@ public sealed partial class BotCrosshair : BasePlugin
         ApplyUpstreamModes();
         float now = Server.CurrentTime;
         UpdateCapture();
+        UpdatePlayback();
         if (frozen)
         {
             if (winningTeam == 0 && freezeStart > 0) { ChoosePlans(); RunEconomyCheck(now); }
