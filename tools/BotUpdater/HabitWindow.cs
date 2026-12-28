@@ -57,7 +57,7 @@ namespace BotUpdater
             StudioTheme.Put(this,clips,20,65,482,32); AddButton("刷新片段",514,62,110,Reload);
             AddButton("复制 BOT 复刻指令",635,62,162,CopyPlayback);
             AddButton("复制停止指令",635,514,162,StopCommand);
-            StudioTheme.Put(this,StudioTheme.Label("选中片段 → 复制 BOT 复刻指令 → 同地图正式回合切观战 → 粘贴到控制台",9),20,514,609,34);
+            StudioTheme.Put(this,StudioTheme.Label("普通对局勾选上方两项并保存。手动复刻仅供验收，阵亡后再粘贴指令。",9),20,514,609,34);
             string[] names = {"W","A","S","D","蹲","跳","静步","开火"};
             AddButton("下一个急停",635,115,161,delegate {
                 int at=stops.FindIndex(i=>i>timeline.Value);
@@ -114,7 +114,7 @@ namespace BotUpdater
             {
                 Pause();
                 Clipboard.SetText(command);
-                detail.Text = "已复制到剪贴板，切到观战后在游戏控制台粘贴。\n" + command;
+                detail.Text = "已复制。正式回合阵亡后粘贴，看聊天里点名的 BOT。\n" + command;
             }
             catch (System.Runtime.InteropServices.ExternalException)
             {

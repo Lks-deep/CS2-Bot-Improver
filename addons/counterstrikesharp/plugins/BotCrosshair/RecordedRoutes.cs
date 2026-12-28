@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace BotCrosshair;
 
-internal sealed class RecordedRoutes
+internal sealed partial class RecordedRoutes
 {
     internal readonly record struct Frame(float Time, Vector3 Pos, Aim View, ulong Buttons, int Gun, float Forward, float Left);
     internal sealed record PathRun(string Name, Frame[] Frames);
@@ -22,15 +22,17 @@ internal sealed class RecordedRoutes
         foreach (string file in Directory.EnumerateFiles(folder,map + "_*.csv").OrderDescending())
         {
             if (!Path.GetFileName(file).StartsWith(map+"_",StringComparison.Ordinal)) continue;
-            try { paths.AddFile(file); }
+            try { paths.AddFile(file,map); }
             catch (IOException) { /* A recording can be moved while scanning. */ }
         }
         return paths;
     }
 
-    private void AddFile(string file)
+    private void AddFile(string file,string map)
     {
         var frames = new List<Frame>();
+        var opening = new List<Frame>();
+        bool collecting = true;
         float stationarySince = -1;
         void Finish()
         {
@@ -59,13 +61,21 @@ internal sealed class RecordedRoutes
         {
             var r = line.Split(',');
             if (r.Length != 14 || !ulong.TryParse(r[7],out var buttons) || !int.TryParse(r[11],out var def))
-            { Finish(); continue; }
+            { collecting=false; Finish(); continue; }
             bool Number(int i,out float n) => float.TryParse(r[i],NumberStyles.Float,CultureInfo.InvariantCulture,out n) && float.IsFinite(n);
             if (!Number(0,out var time) || !Number(1,out var x) || !Number(2,out var y) || !Number(3,out var z) ||
                 !Number(4,out var pitch) || !Number(5,out var yaw) || !Number(6,out var speed) ||
-                !Number(12,out var forward) || !Number(13,out var left) || !WalkWeapon(Weapon(def)) || (buttons & 1)!=0)
-            { Finish(); continue; }
+                !Number(12,out var forward) || !Number(13,out var left))
+            { collecting=false; Finish(); continue; }
             var f = new Frame(time,new(x,y,z),new(pitch,yaw),buttons,Weapon(def),forward,left);
+            if (collecting)
+            {
+                if (time > 16 || (buttons & 1) != 0 || !WalkWeapon(f.Gun) ||
+                    (opening.Count > 0 && (time <= opening[^1].Time || time-opening[^1].Time > 0.04f ||
+                    Vector3.DistanceSquared(opening[^1].Pos,f.Pos)>32*32))) collecting=false;
+                else opening.Add(f);
+            }
+            if (!WalkWeapon(f.Gun) || (buttons & 1)!=0) { Finish(); continue; }
             if (frames.Count>0 && (time<=frames[^1].Time || time-frames[^1].Time>0.085f ||
                 frames[^1].Gun!=f.Gun || Vector3.DistanceSquared(frames[^1].Pos,f.Pos)>32*32)) Finish();
             if (speed < 6 && forward == 0 && left == 0)
@@ -78,6 +88,7 @@ internal sealed class RecordedRoutes
             frames.Add(f);
         }
         Finish();
+        AddOpening(file,map,opening);
     }
 
     // A recorded box jump can be learned. Leave spinning jumps to the encounter controller.

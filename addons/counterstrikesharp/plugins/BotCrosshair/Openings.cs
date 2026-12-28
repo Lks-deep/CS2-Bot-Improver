@@ -62,11 +62,12 @@ internal static class DustOpenings
     public static bool IsLongFlash(OpeningRoute route) => route.Grenade == 43;
 
     // Front two keep their routes. B's anchor remains in place when the rear player changes role.
-    public static void AssignLongUtility(Dictionary<int, OpeningRoute> roles, byte team, Func<int, int, bool> has)
+    public static void AssignLongUtility(Dictionary<int, OpeningRoute> roles, byte team, Func<int, int, bool> has, Func<int,bool>? learnedFlash = null)
     {
         var rear = roles.Where(p => p.Value.Name is "控中路" or "看中门" or "A 小" or "守 A 小" or "跟 A 小")
             .OrderByDescending(p => p.Value.Name is "控中路" or "看中门").Select(p => p.Key).ToList();
-        int flash = rear.FindIndex(slot => has(slot, 43));
+        int flash = rear.FindIndex(slot => has(slot, 43) && learnedFlash?.Invoke(slot) == true);
+        if (flash < 0) flash = rear.FindIndex(slot => has(slot, 43));
         if (flash >= 0)
         {
             roles[rear[flash]] = team == 2 ? LongFlash : CtLongFlash;

@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.12.0";
+    public override string ModuleVersion => "2.13.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -303,7 +303,7 @@ public sealed partial class BotCrosshair : BasePlugin
             $"spray_shots={sprayShots} tap_shots={tapShots} heard_steps={heardSteps} heard_shots={heardShots} loss_rotations={lossRotations} repeeks={repeeks} " +
             $"utility_calls={utilityCalls} door_grenades={openingDoorGrenades} hurt_support={hurtSupports} step_sync={stepSync} " +
             $"rotate_orders={rotationsOrdered} retake_orders={retakesOrdered} retake_arrivals={retakeArrivals} " +
-            $"learned_runs={routes.Count} route_starts={routeStarts} route_ticks={routeTicks} route_jumps={routeJumps} " +
+            $"spawn_clips={routes.OpeningCount} spawn_starts={spawnStarts} spawn_ticks={spawnTicks} learned_runs={routes.Count} route_starts={routeStarts} route_ticks={routeTicks} route_jumps={routeJumps} " +
             $"inventory_throws={inventoryThrows} intent_chats={intentChats} round_chats={roundChats} site_entries={entryOrders} postplant_orders={postPlantOrders} split_orders={splitOrders} " +
             $"rollout_over_150={openings.Values.Count(a => a.PeakRunSpeed > 150)}/{openings.Count}");
     }
@@ -530,6 +530,31 @@ public sealed partial class BotCrosshair : BasePlugin
         bool freshSpawn = openingStarted > 0 && now - openingStarted < DustOpenings.InitialRun;
         bool openingThreat = freshSpawn ? noise.HasValue || nearby.HasValue || state.LastVisibleAt > 0 ||
             Recent(bot.AttackedTimestamp, now, 1f) : danger;
+        if (openings.TryGetValue(slot,out var opening) && opening.Pawn == state.Pawn &&
+            (opening.Sample.HasValue || state.Follow is { FromSpawn:true }))
+        {
+            var sample = opening.Sample;
+            opening.Sample = null;
+            bool safe = studio.ApplyHabits && !openingThreat && !localDanger && !planted && !rotationTravel &&
+                !orderFocus.HasValue && !opening.Finished && !state.OpeningEnded && state.Action==0 &&
+                state.FlashStart==0 && !bot.IsOpeningDoor && (sample == null || now-openingStarted < 0.3f);
+            if (safe && FollowRoute(slot,state,pawn,bot,pos,opening.Route.Target,
+                weapon.AttributeManager.Item.ItemDefinitionIndex,now,dt,sample))
+            {
+                if (sample.HasValue)
+                {
+                    opening.Started = true;
+                    spawnStarts++;
+                    if (Utilities.GetPlayerFromSlot(0) is { } owner && owner.TeamNum == pawn.TeamNum)
+                        owner.PrintToChat($"[Studio] {Utilities.GetPlayerFromSlot(slot)?.PlayerName} 正在模仿你的开局 · {opening.Route.Name}");
+                }
+                var lane = opening.Route;
+                Vector3? stage = opening.Leg switch { -1 => lane.Entry, 0 => lane.Via, 1 => lane.Second, _ => null };
+                if (stage.HasValue && OpeningRoute.Reached(pos, stage.Value)) opening.Leg++;
+                return;
+            }
+            LeaveRoute(slot,state);
+        }
         bool sprint = UpdateOpening(slot, state, bot, pos, now, openingThreat, grounded);
         if (sprint && freshSpawn && openings.TryGetValue(slot, out var rollout))
             rollout.PeakRunSpeed = MathF.Max(rollout.PeakRunSpeed, speed);

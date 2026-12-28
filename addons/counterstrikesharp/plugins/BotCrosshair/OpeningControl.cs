@@ -17,6 +17,7 @@ public sealed partial class BotCrosshair
     private sealed class OpeningAssignment(OpeningRoute route, nint pawn, byte team)
     {
         public readonly OpeningRoute Route = route;
+        public RecordedRoutes.Entry? Sample;
         public readonly nint Pawn = pawn;
         public readonly byte Team = team;
         public bool Started;
@@ -112,7 +113,9 @@ public sealed partial class BotCrosshair
             if ((plan is DustPlan.Long or DustPlan.SplitA || team.Key == 2 && plan == DustPlan.Default && players.Count >= 4) && studio.Value("UtilityMode") > 0)
                 DustOpenings.AssignLongUtility(assigned, team.Key, (slot, def) =>
                     (plan != DustPlan.SplitA || assigned[slot].Name == "控中路" && def == 43) &&
-                    HasWeapon(players[slot].PlayerPawn.Value!, def));
+                    HasWeapon(players[slot].PlayerPawn.Value!, def),
+                    slot => studio.ApplyHabits && routes.FromSpawn(team.Key, Position(players[slot].PlayerPawn.Value!.AbsOrigin!),
+                        team.Key == 2 ? DustOpenings.LongFlash : DustOpenings.CtLongFlash).HasValue);
             if (team.Key == 2 && plan == DustPlan.Default)
             {
                 var sniper = assigned.FirstOrDefault(r => r.Value.Name == "控中路" && DustOpenings.AwpSpawn(Position(players[r.Key].PlayerPawn.Value!.AbsOrigin!)) &&
@@ -120,7 +123,12 @@ public sealed partial class BotCrosshair
                 if (sniper.Value.Name != null) assigned[sniper.Key] = DustOpenings.SuicideAwp;
             }
             foreach (var entry in assigned)
-                openings.Add(entry.Key, new(entry.Value, players[entry.Key].PlayerPawn.Value!.Handle, team.Key));
+            {
+                var pawn = players[entry.Key].PlayerPawn.Value!;
+                var job = new OpeningAssignment(entry.Value, pawn.Handle, team.Key);
+                if (studio.ApplyHabits) job.Sample = routes.FromSpawn(team.Key, Position(pawn.AbsOrigin!), entry.Value);
+                openings.Add(entry.Key, job);
+            }
             if (assigned.Count > 0)
             {
                 if (priorPlans.TryGetValue(team.Key, out var last)) recentPlans[team.Key] = last;

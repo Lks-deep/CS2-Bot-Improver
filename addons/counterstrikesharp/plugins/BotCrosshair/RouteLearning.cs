@@ -11,6 +11,7 @@ public sealed partial class BotCrosshair
     private RecordedRoutes routes = new();
     private Task<RecordedRoutes>? readingRoutes;
     private bool reloadRoutes;
+    private int spawnStarts, spawnTicks;
     private int routeStarts, routeTicks, routeJumps;
     private sealed class RouteFollow(RecordedRoutes.Entry entry,Vector3 goal,float now)
     {
@@ -18,6 +19,8 @@ public sealed partial class BotCrosshair
         public int Index=entry.Index;
         public readonly float TimeOrigin=now-entry.Run.Frames[entry.Index].Time;
         public Vector3 Goal = goal;
+        public bool FromSpawn;
+        public int LastWeapon;
         public long Move,Buttons;
         public ulong Held;
         public float Renew;
@@ -49,18 +52,18 @@ public sealed partial class BotCrosshair
         s.NextRoute=Server.CurrentTime+0.55f;
     }
 
-    private bool FollowRoute(int slot,State s,CCSPlayerPawn pawn,CCSBot bot,Vector3 pos,Vector3 goal,int gun,float now,float dt)
+    private bool FollowRoute(int slot,State s,CCSPlayerPawn pawn,CCSBot bot,Vector3 pos,Vector3 goal,int gun,float now,float dt,RecordedRoutes.Entry? spawn=null)
     {
         if(s.Follow==null)
         {
             if(now<s.NextRoute) return false;
             s.NextRoute=now+0.24f;
-            if(routes.Match(pos,goal,gun,ReadView(pawn)) is not {} entry) return false;
+            if((spawn ?? routes.Match(pos,goal,gun,ReadView(pawn))) is not {} entry) return false;
             StopActions(slot,s);
             StopWalking(slot,s);
             s.View=ReadView(pawn);
             s.Velocity=Vector2.Zero;
-            s.Follow=new(entry,goal,now);
+            s.Follow=new(entry,goal,now) { FromSpawn=spawn.HasValue };
             routeStarts++;
         }
         var f=s.Follow;
@@ -74,10 +77,16 @@ public sealed partial class BotCrosshair
         }
         var k=frames[f.Index];
         var error=k.Pos-pos;
-        if(f.Index+1==frames.Length || k.Gun!=RecordedRoutes.Weapon(gun) || error.LengthSquared()>62*62 ||
+        if(f.Index+1==frames.Length || (!f.FromSpawn && k.Gun!=RecordedRoutes.Weapon(gun)) || error.LengthSquared()>62*62 ||
             MathF.Abs(error.Z)>36 || bot.IsStuck || bot.IsOpeningDoor)
         { LeaveRoute(slot,s);return false; }
-        if (Vector3.DistanceSquared(f.Goal, goal) > 96 * 96)
+        if (f.FromSpawn && k.Gun != f.LastWeapon)
+        {
+            f.LastWeapon = k.Gun;
+            if (RecordedRoutes.Weapon(gun) != k.Gun && WeaponAvailable(pawn,k.Gun))
+                controller!.SwitchBotWeapon(slot,k.Gun);
+        }
+        if (!f.FromSpawn && Vector3.DistanceSquared(f.Goal, goal) > 96 * 96)
         {
             var recordedDirection = frames[Math.Min(f.Index + 18, frames.Length - 1)].Pos - k.Pos;
             if (Vector3.Dot(recordedDirection, goal - pos) <= 0)
@@ -123,6 +132,7 @@ public sealed partial class BotCrosshair
             if((mask & ~f.Held & (ulong)PlayerButtons.Jump)!=0 && f.Buttons>0) routeJumps++;
             f.Held=mask;f.Renew=now+0.12f;
         }
+        if (f.FromSpawn) spawnTicks++;
         routeTicks++;
         return true;
     }

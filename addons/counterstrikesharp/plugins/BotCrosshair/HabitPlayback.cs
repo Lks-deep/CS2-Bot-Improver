@@ -51,7 +51,7 @@ public sealed partial class BotCrosshair
         if (files.Count == 0) { command.ReplyToCommand("本地图还没有录制。"); return; }
         for (int i = 0; i < Math.Min(files.Count, 12); i++)
             command.ReplyToCommand($"{i + 1}. {Path.GetFileNameWithoutExtension(files[i])}");
-        command.ReplyToCommand("css_habit_replay [序号]，默认 1。切到观战后使用。");
+        command.ReplyToCommand("css_habit_replay [序号]，默认 1。正式回合阵亡后或加入观战队使用。");
     }
 
     private static RecordingClip ReadPlayback(string file)
@@ -80,9 +80,9 @@ public sealed partial class BotCrosshair
             command.ReplyToCommand("请等本机房的正式回合开始。");
             return;
         }
-        if (host!.TeamNum is 2 or 3)
+        if (host!.PawnIsAlive && host.TeamNum is 2 or 3)
         {
-            command.ReplyToCommand("先切到观战，腾出录制起点并用第一人称看 BOT。");
+            command.ReplyToCommand("你还活着。请等阵亡后再输入，或按 M 加入观战队。自动学习无需指令。");
             return;
         }
         if (playback != null || requestedPlayback != null)
@@ -119,7 +119,7 @@ public sealed partial class BotCrosshair
         {
             requestedPlayback = null;
             var host = Utilities.GetPlayerFromSlot(0);
-            if (Host(host) && host!.EntityHandle.Raw == request.Host && host.TeamNum is not (2 or 3) &&
+            if (Host(host) && host!.EntityHandle.Raw == request.Host && !(host.PawnIsAlive && host.TeamNum is 2 or 3) &&
                 !frozen && request.Map == Server.MapName)
             {
                 if (!request.Clip.IsCompletedSuccessfully)
@@ -130,6 +130,7 @@ public sealed partial class BotCrosshair
                 else
                 {
                     var player = GameRoster.Players().Where(EligibleBot)
+                        .Where(p => host.TeamNum is not (2 or 3) || p.TeamNum == host.TeamNum)
                         .Where(p => request.Slot < 0 || p.Slot == request.Slot)
                         .OrderByDescending(p => WeaponAvailable(p.PlayerPawn.Value!,
                             request.Clip.Result.Ticks[Math.Min(request.Frame, request.Clip.Result.Ticks.Length-1)].WeaponDefIndex))
@@ -147,7 +148,7 @@ public sealed partial class BotCrosshair
             return;
         }
         if (run.Host != 0 && (Utilities.GetPlayerFromSlot(0) is not { } hostPlayer || !Host(hostPlayer) ||
-            hostPlayer.EntityHandle.Raw != run.Host || hostPlayer.TeamNum is 2 or 3 ||
+            hostPlayer.EntityHandle.Raw != run.Host || (hostPlayer.PawnIsAlive && hostPlayer.TeamNum is 2 or 3) ||
             GameRoster.Players().Any(p => !p.IsBot && p.Slot != 0)))
         {
             StopPlayback("房主已退出观战");
@@ -158,10 +159,10 @@ public sealed partial class BotCrosshair
             if (Server.TickCount < run.StartTick) return;
             var start = run.Clip.Ticks[run.First].Pre;
             var origin = new Vector3(start.OriginX, start.OriginY, start.OriginZ);
-            if (GameRoster.Players().Any(p => p.Slot != run.Slot && p.PawnIsAlive &&
-                p.PlayerPawn.Value?.AbsOrigin is { } at && Vector3.DistanceSquared(Position(at), origin) < 52 * 52))
+            if (GameRoster.Players().FirstOrDefault(p => p.Slot != run.Slot && p.PawnIsAlive &&
+                p.PlayerPawn.Value?.AbsOrigin is { } at && Vector3.DistanceSquared(Position(at), origin) < 52 * 52) is { } blocker)
             {
-                StopPlayback("录制起点有人挡住，请等位置空出来");
+                StopPlayback($"起点被 {blocker.PlayerName} 占用。等他走开后重新输入复刻指令。");
                 return;
             }
             pawn.Teleport(new Vector(origin.X, origin.Y, origin.Z), new QAngle(start.Pitch, start.Yaw, 0),

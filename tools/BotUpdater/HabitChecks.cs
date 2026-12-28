@@ -6,9 +6,39 @@ using System.Text.Json;
 // Run with the same .NET 10 references as RouteChecks plus BotControllerApi.dll.
 internal static class HabitChecks
 {
+    private static void CheckOpenings()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "studio-spawn-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var info = new HabitRecording.ClipInfo(1,"de_dust2","test",1,2,DateTime.UtcNow,100,1f/64,
+                new(0,0,0),[]);
+            string stem = Path.Combine(folder,"de_dust2_test");
+            File.WriteAllText(stem+".meta.json", JsonSerializer.Serialize(info));
+            File.WriteAllLines(stem+".csv",new[]{"header"}.Concat(Enumerable.Range(0,140).Select(i =>
+                FormattableString.Invariant($"{i/64f:F5},{Math.Min(i,115)*4},0,0,1,{i},200,0,0,0,1,{(i<40?42:7)},1,0"))));
+            var routes = RecordedRoutes.Load(folder,"de_dust2");
+            var role = new OpeningRoute("entry",new(460,0,0));
+            var match = routes.FromSpawn(2,new(5,0,0),role);
+            Check(match?.Run.Frames[^1].View.Yaw == 139, "Spawn sample retains weapon change and stationary view");
+            Check(routes.FromSpawn(3,new(),role)==null && routes.FromSpawn(2,new(50,0,0),role)==null &&
+                routes.FromSpawn(2,new(),role with {Target=new(0,500,0)})==null,"Reject other side, spawn and lane");
+            var flash = info with {Events=[new(320,"grenade_thrown","flashbang")]};
+            File.WriteAllText(stem+".meta.json",JsonSerializer.Serialize(flash));
+            routes = RecordedRoutes.Load(folder,"de_dust2");
+            Check(routes.FromSpawn(2,new(),role)==null && routes.FromSpawn(2,new(),role with {Grenade=43})!=null,
+                "Flash support and entry clips have distinct roles");
+            File.WriteAllText(stem+".meta.json",JsonSerializer.Serialize(info with { Spawn=new(210,0,0) }));
+            Check(RecordedRoutes.Load(folder,"de_dust2").OpeningCount==0,"Reject mid-round continuations");
+        }
+        finally { Directory.Delete(folder,true); }
+    }
+
     public static void Main(string[] args)
     {
         RouteChecks.Main(args);
+        CheckOpenings();
         string folder = Path.Combine(Path.GetTempPath(), "studio-habits-" + Guid.NewGuid().ToString("N"));
         try
         {
