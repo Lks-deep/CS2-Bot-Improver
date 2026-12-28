@@ -1,20 +1,21 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace BotUpdater
 {
     internal static class StudioTheme
     {
-        internal static readonly Color Canvas = Color.FromArgb(17, 20, 24);
-        internal static readonly Color Sidebar = Color.FromArgb(22, 26, 31);
-        internal static readonly Color Card = Color.FromArgb(29, 34, 40);
-        internal static readonly Color Control = Color.FromArgb(39, 46, 54);
-        internal static readonly Color Border = Color.FromArgb(55, 64, 74);
-        internal static readonly Color Text = Color.FromArgb(235, 241, 245);
-        internal static readonly Color Muted = Color.FromArgb(158, 172, 185);
-        internal static readonly Color Accent = Color.FromArgb(186, 240, 125);
+        internal static readonly Color Canvas = Color.FromArgb(17, 18, 21);
+        internal static readonly Color Sidebar = Color.FromArgb(23, 25, 29);
+        internal static readonly Color Card = Color.FromArgb(27, 30, 35);
+        internal static readonly Color Control = Color.FromArgb(37, 41, 48);
+        internal static readonly Color Border = Color.FromArgb(55, 60, 69);
+        internal static readonly Color Text = Color.FromArgb(237, 240, 244);
+        internal static readonly Color Muted = Color.FromArgb(164, 174, 186);
+        internal static readonly Color Accent = Color.FromArgb(190, 235, 133);
         internal static readonly Color Alert = Color.FromArgb(247, 188, 111);
 
         internal static Font Type(float size, FontStyle style = FontStyle.Regular)
@@ -41,8 +42,141 @@ namespace BotUpdater
 
         internal static void Put(Control parent, Control child, int x, int y, int w, int h)
         {
+            StyleInput(child);
             child.SetBounds(x, y, w, h);
             parent.Controls.Add(child);
+        }
+
+        internal static void StyleInput(Control control)
+        {
+            if (control is ComboBox || control is TextBox || control is ListBox || control is NumericUpDown)
+            {
+                control.BackColor = Control;
+                control.ForeColor = Text;
+                control.Font = Type(10);
+            }
+            var combo = control as ComboBox;
+            if (combo != null)
+            {
+                combo.FlatStyle = FlatStyle.Flat;
+                combo.IntegralHeight = false;
+                combo.DropDownHeight = 290;
+                combo.DrawMode = DrawMode.OwnerDrawFixed;
+                combo.ItemHeight = 24;
+                combo.DrawItem += DrawChoice;
+                UseDarkChrome(combo);
+            }
+            var box = control as TextBox;
+            if (box != null) box.BorderStyle = BorderStyle.FixedSingle;
+            var list = control as ListBox;
+            if (list != null) { list.BorderStyle = BorderStyle.FixedSingle; UseDarkChrome(list); }
+            var check = control as CheckBox;
+            if (check != null)
+            {
+                check.ForeColor = Text;
+                check.FlatStyle = FlatStyle.Flat;
+                check.FlatAppearance.CheckedBackColor = Accent;
+                check.Cursor = Cursors.Hand;
+            }
+        }
+
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        private static extern int SetWindowTheme(IntPtr handle, string subAppName, string subIdList);
+
+        internal static void UseDarkChrome(Control control)
+        {
+            if (SystemInformation.HighContrast) return;
+            EventHandler apply = delegate {
+                try { SetWindowTheme(control.Handle, "DarkMode_Explorer", null); }
+                catch (DllNotFoundException) { }
+                catch (EntryPointNotFoundException) { }
+            };
+            control.HandleCreated += apply;
+            if (control.IsHandleCreated) apply(control, EventArgs.Empty);
+        }
+
+        private static void DrawChoice(object sender, DrawItemEventArgs e)
+        {
+            var combo = (ComboBox)sender;
+            bool selected = (e.State & DrawItemState.Selected) != 0 &&
+                (e.State & DrawItemState.ComboBoxEdit) == 0;
+            using (var brush = new SolidBrush(selected ? Border : Control))
+                e.Graphics.FillRectangle(brush, e.Bounds);
+            if (e.Index < 0) return;
+            var area = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, Math.Max(1,e.Bounds.Width - 12), e.Bounds.Height);
+            TextRenderer.DrawText(e.Graphics, combo.GetItemText(combo.Items[e.Index]), combo.Font, area,
+                combo.Enabled ? Text : Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        internal static Label Help(string text, float size = 9)
+        {
+            var label = Label(text, size);
+            label.ForeColor = Muted;
+            label.AutoEllipsis = false;
+            label.TextAlign = ContentAlignment.TopLeft;
+            return label;
+        }
+
+        internal static void Stretch(Control container, Action<int> layout)
+        {
+            container.SizeChanged += delegate { layout(container.ClientSize.Width); };
+            layout(container.ClientSize.Width);
+        }
+    }
+
+    // All settings sections use the same single-column scrolling layout.
+    internal sealed class StudioStack : Panel
+    {
+        private bool fitting;
+        internal StudioStack()
+        {
+            Dock = DockStyle.Fill;
+            AutoScroll = true;
+            BackColor = StudioTheme.Canvas;
+            StudioTheme.UseDarkChrome(this);
+            Resize += delegate { Fit(); };
+            VisibleChanged += delegate { if (Visible) Fit(); };
+        }
+
+        internal StudioCard AddSection(string title, string description, int height)
+        {
+            var card = new StudioCard { Height = height, Margin = new Padding(0, 0, 0, 12) };
+            StudioTheme.Put(card, StudioTheme.Label(title, 12, true), 18, 13, 320, 28);
+            if (!string.IsNullOrEmpty(description))
+            {
+                var help = StudioTheme.Help(description);
+                StudioTheme.Put(card, help, 18, 45, 340, 43);
+                StudioTheme.Stretch(card, w => help.Width = Math.Max(1, w - 36));
+            }
+            Controls.Add(card);
+            Fit();
+            return card;
+        }
+
+        internal void Fit()
+        {
+            if (fitting) return;
+            fitting = true;
+            SuspendLayout();
+            try
+            {
+                int width = Math.Max(1, ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 7);
+                int y = 0;
+                int top = AutoScrollPosition.Y;
+                foreach (Control child in Controls)
+                {
+                    child.SetBounds(0, y + top, width, child.Height);
+                    y += child.Height + child.Margin.Bottom;
+                }
+                AutoScrollMinSize = new Size(width, y);
+                if (AutoScrollPosition.X != 0) AutoScrollPosition = new Point(0, -top);
+            }
+            finally
+            {
+                ResumeLayout(true);
+                AdjustFormScrollbars(true);
+                fitting = false;
+            }
         }
     }
 
@@ -55,6 +189,32 @@ namespace BotUpdater
             using (var pen = new Pen(StudioTheme.Border)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
             TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, StudioTheme.Muted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    internal sealed class StudioNavButton : Button
+    {
+        private readonly string icon;
+        private bool hover;
+        internal StudioNavButton(string icon)
+        {
+            this.icon = icon;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
+        }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            bool active = ForeColor == StudioTheme.Accent;
+            e.Graphics.Clear(active || hover ? StudioTheme.Control : StudioTheme.Sidebar);
+            if (active)
+                using (var brush = new SolidBrush(StudioTheme.Accent)) e.Graphics.FillRectangle(brush, 0, 8, 3, Height - 16);
+            using (var glyph = new Font("Segoe MDL2 Assets", 12))
+                TextRenderer.DrawText(e.Graphics, icon, glyph, new Rectangle(13, 0, 22, Height), ForeColor,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(43, 0, Width - 48, Height), ForeColor,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if (Focused) ControlPaint.DrawFocusRectangle(e.Graphics, new Rectangle(4, 2, Width - 8, Height - 4));
         }
     }
 

@@ -14,19 +14,24 @@ using Timer = System.Windows.Forms.Timer;
 [assembly: System.Reflection.AssemblyTitle("CS2 Bot Studio 2.0")]
 [assembly: System.Reflection.AssemblyProduct("CS2 Bot Studio")]
 [assembly: System.Reflection.AssemblyCompany("Lks-deep")]
-[assembly: System.Reflection.AssemblyVersion("2.16.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.16.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.17.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.17.0.0")]
 
 namespace BotUpdater
 {
     internal sealed class StudioWindow : Form
     {
         private const string Home = "对局控制";
+        private const string Appearances = "外观与职业档案";
+        private const string Player = "玩家饰品";
+        private const string Habits = "操作学习与键位回放";
+        private const string Rules = "人机行为规则";
         private const int UseImmersiveDarkMode = 20;
         private readonly string root = AppDomain.CurrentDomain.BaseDirectory;
         private readonly Panel pages = new Panel { Dock = DockStyle.Fill };
         private readonly Panel dashboard = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         private readonly Dictionary<string, TuningView> tuning = new Dictionary<string, TuningView>();
+        private readonly Dictionary<string, Control> editors = new Dictionary<string, Control>();
         private readonly Dictionary<string, Button> nav = new Dictionary<string, Button>();
         private readonly Dictionary<string, Label> overview = new Dictionary<string, Label>();
         private readonly Label title = StudioTheme.Label(Home, 23, true);
@@ -40,7 +45,7 @@ namespace BotUpdater
         private readonly Button launch = StudioTheme.Button("启动机器人模式", true);
         private readonly Button restore = StudioTheme.Button("恢复原版");
         private readonly Timer timer = new Timer { Interval = 2000 };
-        private string game, announced;
+        private string game, announced, selectedPage;
         private bool busy;
 
         [STAThread]
@@ -77,8 +82,8 @@ namespace BotUpdater
             Text = "CS2 Bot Studio 2.0";
             Icon = Icon.ExtractAssociatedIcon(typeof(StudioWindow).Assembly.Location);
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(1150, 724);
-            MinimumSize = new Size(960, 620);
+            ClientSize = new Size(1200, 780);
+            MinimumSize = new Size(980, 620);
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = StudioTheme.Type(10);
             BackColor = StudioTheme.Canvas;
@@ -87,12 +92,13 @@ namespace BotUpdater
             game = File.Exists(saved) ? File.ReadAllText(saved).Trim() :
                 Path.Combine(SteamRoot() ?? "", @"steamapps\common\Counter-Strike Global Offensive\game\csgo");
 
-            var rail = new Panel { Dock = DockStyle.Left, Width = 210, BackColor = StudioTheme.Sidebar };
-            var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(26, 18, 26, 22) };
+            var rail = new Panel { Dock = DockStyle.Left, Width = 224, BackColor = StudioTheme.Sidebar };
+            var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(28, 20, 28, 22) };
             var header = new Panel { Dock = DockStyle.Top, Height = 88 };
-            StudioTheme.Put(header, title, 0, 0, 500, 49);
+            StudioTheme.Put(header, title, 0, 0, 500, 45);
             subtitle.ForeColor = StudioTheme.Muted;
-            StudioTheme.Put(header, subtitle, 1, 49, 660, 28);
+            StudioTheme.Put(header, subtitle, 1, 47, 660, 27);
+            StudioTheme.Stretch(header, w => { title.Width = subtitle.Width = w; });
             content.Controls.Add(pages);
             content.Controls.Add(header);
             Controls.Add(content);
@@ -130,35 +136,22 @@ namespace BotUpdater
         {
             var logo = new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom };
             StudioTheme.Put(rail, logo, 18, 23, 41, 41);
-            StudioTheme.Put(rail, StudioTheme.Label("CS2 Bot Studio", 13, true), 65, 24, 142, 38);
-            StudioTheme.Put(rail, new Panel { BackColor = StudioTheme.Border }, 18, 83, 173, 1);
-            var groups = new[] { Home, TuningCatalog.Combat, TuningCatalog.Tactics, TuningCatalog.Native };
+            StudioTheme.Put(rail, StudioTheme.Label("CS2 Bot Studio", 13, true), 65, 21, 155, 29);
+            StudioTheme.Put(rail, StudioTheme.Help("v" + typeof(StudioWindow).Assembly.GetName().Version.ToString(3), 9), 66, 51, 142, 20);
+            StudioTheme.Put(rail, new Panel { BackColor = StudioTheme.Border }, 18, 86, 188, 1);
+            StudioTheme.Put(rail, StudioTheme.Help("对局与参数", 9), 24, 103, 180, 22);
+            var groups = new[] { Home, TuningCatalog.Combat, TuningCatalog.Tactics, TuningCatalog.Native,
+                Appearances, Player, Habits, Rules };
+            string[] icons = { "\uE7FC", "\uE7C1", "\uE9D9", "\uE713", "\uE790", "\uE77B", "\uE7C8", "\uE9D5" };
             for (int i = 0; i < groups.Length; i++)
             {
                 string group = groups[i];
-                var choice = RailButton(group);
+                var choice = RailButton(group, icons[i]);
                 choice.Click += delegate { SelectPage(group); };
                 nav.Add(group, choice);
-                StudioTheme.Put(rail, choice, 14, 109 + i * 52, 182, 43);
+                StudioTheme.Put(rail, choice, 12, 126 + i * 43 + (i >= 4 ? 30 : 0), 200, 40);
             }
-            var profiles = RailButton("外观与职业档案");
-            profiles.Click += delegate { OpenProfiles(false); };
-            StudioTheme.Put(rail, profiles, 14, 317, 182, 43);
-            var player = RailButton("玩家饰品");
-            player.Click += delegate { OpenProfiles(true); };
-            StudioTheme.Put(rail, player, 14, 369, 182, 43);
-            var habits = RailButton("操作学习与键位回放");
-            habits.Click += delegate { try { using (var window = new HabitWindow(game)) window.ShowDialog(this); }
-                catch (Exception ex) { MessageBox.Show(this, ex.Message, "操作学习"); } };
-            StudioTheme.Put(rail, habits, 14, 421, 182, 43);
-            var rules = RailButton("人机行为规则");
-            rules.Click += delegate {
-                try {
-                    InstallerForGame().Installed();
-                    using (var window = new RulesWindow(game)) window.ShowDialog(this);
-                } catch (Exception ex) { MessageBox.Show(this, ex.Message, "人机行为规则"); }
-            };
-            StudioTheme.Put(rail, rules, 14, 473, 182, 43);
+            StudioTheme.Put(rail, StudioTheme.Help("个性化与学习", 9), 24, 303, 180, 22);
             var credits = new LinkLabel { Text = "上游项目  /  ed0ard", LinkColor = StudioTheme.Muted,
                 VisitedLinkColor = StudioTheme.Muted, ActiveLinkColor = StudioTheme.Accent };
             credits.LinkClicked += delegate { Process.Start("https://github.com/ed0ard/CS2-Bot-Improver"); };
@@ -167,11 +160,11 @@ namespace BotUpdater
             credits.Top = rail.Height - 47;
         }
 
-        private static Button RailButton(string text)
+        private static Button RailButton(string text, string icon)
         {
-            var button = StudioTheme.Button(text);
+            var button = new StudioNavButton(icon) { Text = text, AccessibleName = text, Font = StudioTheme.Type(10),
+                FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand, UseVisualStyleBackColor = false };
             button.TextAlign = ContentAlignment.MiddleLeft;
-            button.Padding = new Padding(14, 0, 0, 0);
             button.FlatAppearance.BorderSize = 0;
             button.BackColor = StudioTheme.Sidebar;
             button.ForeColor = StudioTheme.Muted;
@@ -211,16 +204,17 @@ namespace BotUpdater
 
             StudioTheme.Put(summary, StudioTheme.Label("当前设置", 13, true), 21, 16, 245, 36);
             var entries = new[] { "ReactionTime", "SprayChance", "Aggression", "ShoulderChance" };
+            var names = new[] { "反应时间", "扫射概率", "进攻倾向", "左右晃动" };
             for (int i = 0; i < entries.Length; i++)
             {
                 var entry = Parameter(entries[i]);
-                var row = StudioTheme.Label(entry.Label, 10);
+                var row = StudioTheme.Label(names[i], 10);
                 row.ForeColor = StudioTheme.Muted;
                 StudioTheme.Put(summary, row, 21, 69 + i * 65, 154, 26);
                 var number = StudioTheme.Label("", 12, true);
                 number.ForeColor = StudioTheme.Accent;
                 number.TextAlign = ContentAlignment.MiddleRight;
-                StudioTheme.Put(summary, number, 145, 66 + i * 65, 126, 30);
+                StudioTheme.Put(summary, number, 115, 66 + i * 65, 174, 30);
                 overview.Add(entry.Key, number);
                 StudioTheme.Put(summary, new Panel { BackColor = StudioTheme.Border }, 21, 112 + i * 65, 250, 1);
             }
@@ -247,10 +241,54 @@ namespace BotUpdater
 
         private void SelectPage(string page)
         {
+            if (page == Appearances || page == Player || page == Habits || page == Rules)
+            {
+                if (!editors.ContainsKey(page))
+                {
+                    try
+                    {
+                        InstallerForGame().Installed();
+                        Control editor;
+                        if (page == Appearances || page == Player) editor = new ProfilesWindow(game, Running, page == Player);
+                        else if (page == Habits) editor = new HabitWindow(game);
+                        else editor = new RulesWindow(game);
+                        editor.Dock = DockStyle.Fill;
+                        editor.Visible = false;
+                        editors.Add(page, editor);
+                        pages.Controls.Add(editor);
+                    }
+                    catch (Exception ex)
+                    {
+                        title.Text = page;
+                        subtitle.Text = ex.Message;
+                        dashboard.Visible = false;
+                        foreach (var view in tuning.Values) view.Visible = false;
+                        foreach (var view in editors.Values) view.Visible = false;
+                        SelectRail(page);
+                        selectedPage = page;
+                        return;
+                    }
+                }
+                try
+                {
+                    var rules = editors[page] as RulesWindow;
+                    if (rules != null) rules.RefreshFromDisk();
+                    var profile = editors[page] as ProfilesWindow;
+                    if (profile != null) profile.RefreshFromDisk();
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, "读取设置"); }
+            }
+            if (selectedPage == Habits && page != Habits && editors.ContainsKey(Habits))
+                ((HabitWindow)editors[Habits]).Pause();
+            selectedPage = page;
             title.Text = page;
-            subtitle.Text = page == TuningCatalog.Combat ? "反应、连射节奏与镜头转向" :
-                page == TuningCatalog.Tactics ? "开局决策、身法、道具与发刀" :
-                page == TuningCatalog.Native ? "人机平时怎么转头、开枪时怎么跟人、说话声音有多高" : "启动、更新与管理离线人机对局";
+            subtitle.Text = page == TuningCatalog.Combat ? "调节人机见人后的反应、射击节奏和准心速度。" :
+                page == TuningCatalog.Tactics ? "决定人机怎么进攻、守点、配合与跑动。" :
+                page == TuningCatalog.Native ? "细调原版人机的镜头、跟枪与无线电声音。" :
+                page == Appearances ? "给所有人机或指定职业档案设置饰品、准星和动作习惯。" :
+                page == Player ? "设置自己在本机人机房使用的刀、枪、手套和探员。" :
+                page == Habits ? "管理自己的录制，查看按键、走位和准心轨迹。" :
+                page == Rules ? "查看每条行为的触发条件，按需删除或恢复。" : "启动、更新与管理离线人机对局。";
             dashboard.Visible = page == Home;
             foreach (var group in tuning)
             {
@@ -258,11 +296,23 @@ namespace BotUpdater
                 if (group.Value.Visible) group.Value.BringToFront();
             }
             if (dashboard.Visible) dashboard.BringToFront();
+            foreach (var editor in editors)
+            {
+                editor.Value.Visible = editor.Key == page;
+                if (editor.Value.Visible) editor.Value.BringToFront();
+            }
+            SelectRail(page);
+            RefreshStatus();
+        }
+
+        private void SelectRail(string page)
+        {
             foreach (var entry in nav)
             {
                 bool active = entry.Key == page;
                 entry.Value.BackColor = active ? StudioTheme.Control : StudioTheme.Sidebar;
                 entry.Value.ForeColor = active ? StudioTheme.Accent : StudioTheme.Muted;
+                entry.Value.Invalidate();
             }
         }
 
@@ -275,19 +325,11 @@ namespace BotUpdater
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 game = dialog.SelectedPath;
                 File.WriteAllText(Path.Combine(root, "game-path.txt"), game);
+                foreach (var editor in editors.Values) editor.Dispose();
+                editors.Clear();
                 LoadTuning();
                 RefreshStatus();
             }
-        }
-
-        private void OpenProfiles(bool player)
-        {
-            try
-            {
-                InstallerForGame().Installed();
-                using (var dialog = new ProfilesWindow(game, Running, player)) dialog.ShowDialog(this);
-            }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "外观档案"); }
         }
 
         private void LoadTuning()
@@ -302,7 +344,8 @@ namespace BotUpdater
         private void SetOverview(StudioSettings value)
         {
             foreach (var metric in overview)
-                metric.Value.Text = TuningCatalog.Display(Parameter(metric.Key), value.Value(metric.Key));
+                metric.Value.Text = metric.Key == "SprayChance" ? value.Value(metric.Key) + "%" :
+                    TuningCatalog.Display(Parameter(metric.Key), value.Value(metric.Key));
         }
 
         private void SaveTuning()
@@ -342,6 +385,7 @@ namespace BotUpdater
                 restore.Enabled = current != null && canStart;
                 launch.Enabled = current != null && canStart;
                 foreach (var view in tuning.Values) view.SetAvailability(canStart);
+                foreach (var view in editors.Values.OfType<ProfilesWindow>()) view.SetAvailability(canStart);
                 if (hasUpdate && announced != latest.Version)
                 {
                     announced = latest.Version;
@@ -354,6 +398,7 @@ namespace BotUpdater
                 notes.Text = "";
                 available.Text = "请检查游戏目录";
                 foreach (var view in tuning.Values) view.SetAvailability(false);
+                foreach (var view in editors.Values.OfType<ProfilesWindow>()) view.SetAvailability(false);
             }
         }
 

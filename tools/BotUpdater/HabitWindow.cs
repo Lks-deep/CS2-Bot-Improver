@@ -10,14 +10,15 @@ using BotStudio;
 
 namespace BotUpdater
 {
-    internal sealed class HabitWindow : Form
+    internal sealed class HabitWindow : Panel
     {
         private readonly string folder, settingsPath;
         private readonly ComboBox clips = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        private readonly CheckBox record = new CheckBox { Text = "自动录制本机房主" }, apply = new CheckBox { Text = "人机学习我的路线和准心" };
+        private readonly CheckBox record = new CheckBox { Text = "自动录制我的游戏操作" }, apply = new CheckBox { Text = "允许人机学习录制内容" };
         private readonly TrackBar timeline = new TrackBar { TickStyle = TickStyle.None };
         private readonly Panel plot = new StudioCard();
         private readonly Label detail = StudioTheme.Label("",10);
+        private readonly Label libraryNotice = StudioTheme.Help("完成本地对局后点击刷新，选择片段查看录制内容。");
         private readonly Label[] keys = new Label[8];
         private static readonly int[] masks = {8,512,16,1024,4,2,65536,1};
         private readonly Timer timer = new Timer { Interval = 30 };
@@ -39,28 +40,40 @@ namespace BotUpdater
         {
             settingsPath = Path.Combine(game, StudioSettings.PathInGame);
             folder = Path.Combine(Path.GetDirectoryName(settingsPath), "habits");
-            Text = "操作学习与键位回放"; Font = StudioTheme.Type(10); BackColor = StudioTheme.Canvas;
-            ForeColor = StudioTheme.Text; ClientSize = new Size(820,582); FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false; StartPosition = FormStartPosition.CenterParent;
+            Font = StudioTheme.Type(10); BackColor = StudioTheme.Canvas;
+            ForeColor = StudioTheme.Text;
+            var stack = new StudioStack();
+            Controls.Add(stack);
+            var settings = stack.AddSection("录制与学习", "录制你的按键、走位和视角；打开学习后，后续对局中符合条件的人机会尝试模仿。", 108);
             var saved = StudioSettings.Load(settingsPath);
             record.Checked = saved.RecordHabits; apply.Checked = saved.ApplyHabits;
-            StudioTheme.Put(this,record,20,12,190,32); StudioTheme.Put(this,apply,218,12,225,32);
-            AddButton("保存开关",460,12,110,delegate {
+            StudioTheme.Put(settings,record,18,68,220,30); StudioTheme.Put(settings,apply,249,68,231,30);
+            Button save = null;
+            save = AddButton(settings,"保存开关",0,66,112,delegate {
                 if (!File.Exists(Path.Combine(game,"gameinfo.gi"))) { MessageBox.Show(this,"请先在主界面选择 CS2 游戏目录。"); return; }
                 try {
                     var value = StudioSettings.Load(settingsPath);
                     value.RecordHabits = record.Checked; value.ApplyHabits = apply.Checked;
                     StudioSettings.SaveFile(settingsPath,StudioSettings.Serialize(value));
                     detail.Text = "已保存，下回合载入。";
+                    save.Text = "已保存";
                 } catch(Exception ex) { MessageBox.Show(this,ex.Message); }
-            });
-            AddButton("复制学习状态指令",635,12,162,delegate { CopyCommand("css_habit"); });
-            StudioTheme.Put(this,clips,20,65,482,32); AddButton("刷新片段",514,62,110,Reload);
-            AddButton("复制 BOT 复刻指令",635,62,162,CopyPlayback);
-            AddButton("复制停止指令",635,514,162,StopCommand);
-            StudioTheme.Put(this,StudioTheme.Label("普通对局会自动模仿。复制学习状态指令到游戏控制台可查看实际 BOT、帧数和偏差。",9),20,514,609,34);
+            },true);
+            record.CheckedChanged += delegate { save.Text = "保存开关"; };
+            apply.CheckedChanged += delegate { save.Text = "保存开关"; };
+            StudioTheme.Stretch(settings,w => save.Left = w - 130);
+            var library = stack.AddSection("录制片段", "", 145);
+            StudioTheme.Put(library,libraryNotice,18,45,350,21);
+            StudioTheme.Put(library,clips,18,66,320,30);
+            var refresh = AddButton(library,"刷新片段",0,64,104,Reload);
+            AddButton(library,"复制 BOT 复刻指令",18,102,176,CopyPlayback,true);
+            AddButton(library,"复制学习状态指令",204,102,176,delegate { CopyCommand("css_habit"); });
+            AddButton(library,"复制停止指令",390,102,136,StopCommand);
+            StudioTheme.Stretch(library,w => { refresh.Left = w-122; clips.Width = w-152; libraryNotice.Width = w-36; });
+
+            var viewer = stack.AddSection("操作轨迹", "", 357);
             string[] names = {"W","A","S","D","蹲","跳","静步","开火"};
-            AddButton("下一个急停",635,115,161,delegate {
+            var nextStop = AddButton(viewer,"下一个急停",0,45,136,delegate {
                 int at=stops.FindIndex(i=>i>timeline.Value);
                 if(stops.Count==0){ detail.Text="本段没有检测到横移急停。"; return; }
                 Pause(); timeline.Value=stops[at<0?0:at]; Display();
@@ -68,17 +81,27 @@ namespace BotUpdater
             for (int i=0; i<keys.Length; i++) {
                 keys[i] = StudioTheme.Label(names[i], 11, true);
                 keys[i].TextAlign = ContentAlignment.MiddleCenter;
-                StudioTheme.Put(this,keys[i],20+i*68,115,59,34);
+                StudioTheme.Put(viewer,keys[i],18+i*54,45,47,32);
             }
-            StudioTheme.Put(this,plot,20,166,778,221); plot.Paint += Draw;
-            StudioTheme.Put(this,timeline,20,397,778,38);
-            StudioTheme.Put(this,play,20,444,90,35); play.Click += delegate {
+            plot.BackColor = StudioTheme.Canvas;
+            StudioTheme.Put(viewer,plot,18,85,480,170); plot.Paint += Draw;
+            StudioTheme.Put(viewer,timeline,18,261,480,32);
+            StudioTheme.Put(viewer,play,18,299,90,30); play.Click += delegate {
                 if(timer.Enabled){ Pause(); return; }
                 if(frames.Count<2)return;
                 if(timeline.Value == timeline.Maximum) timeline.Value=0;
                 initial=timeline.Value; clock.Restart(); timer.Start(); play.Text="暂停";
             };
-            StudioTheme.Put(this,detail,125,437,680,58);
+            stack.AddSection("在游戏中验证复刻", "学习状态指令在游戏控制台中查看实际模仿的人机、帧数和偏差。复刻指令在正式回合阵亡后使用。", 100);
+            detail.AutoEllipsis = false;
+            detail.TextAlign = ContentAlignment.TopLeft;
+            StudioTheme.Put(viewer,detail,120,296,320,58);
+            StudioTheme.Stretch(viewer,w => {
+                nextStop.Left = w - 154;
+                plot.Width = timeline.Width = w - 36;
+                detail.Width = w - 138;
+                plot.Invalidate();
+            });
             timeline.Scroll += delegate { Pause(); Display(); };
             timer.Tick += delegate {
                 if(frames.Count==0){Pause();return;}
@@ -88,7 +111,6 @@ namespace BotUpdater
                 timeline.Value=i; Display(); if(i==frames.Count-1) Pause();
             };
             clips.SelectedIndexChanged += delegate { ReadClip(); };
-            FormClosed += delegate { timer.Dispose(); };
             Reload();
         }
         private void CopyPlayback()
@@ -97,11 +119,13 @@ namespace BotUpdater
             if (name == null || !File.Exists(Path.Combine(folder,name + ".br")))
             {
                 detail.Text = "需要同名的 .br 原始录制。请打开自动录制，打完一段路线再刷新。";
+                libraryNotice.Text = "找不到原始录制，请打开自动录制并打完一段路线。";
                 return;
             }
             if (name.Any(c => !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-')))
             {
                 detail.Text = "录制文件名只能含英文字母、数字、横线和下划线。";
+                libraryNotice.Text = detail.Text;
                 return;
             }
             CopyCommand("css_habit_replay " + name);
@@ -115,18 +139,21 @@ namespace BotUpdater
             {
                 Pause();
                 Clipboard.SetText(command);
+                libraryNotice.Text = "已复制指令，请粘贴到游戏控制台。";
                 detail.Text = (command=="css_habit" ? "已复制。对局中粘贴到控制台，查看正在模仿和最近开局结果。\n" :
                     "已复制。正式回合阵亡后粘贴，看聊天里点名的 BOT。\n") + command;
             }
             catch (System.Runtime.InteropServices.ExternalException)
             {
                 detail.Text = "剪贴板暂时忙，请再点一次。";
+                libraryNotice.Text = detail.Text;
             }
         }
 
-        private void AddButton(string title,int x,int y,int width,Action action)
+        private Button AddButton(Control parent,string title,int x,int y,int width,Action action,bool primary=false)
         {
-            var b=StudioTheme.Button(title); StudioTheme.Put(this,b,x,y,width,34); b.Click+=delegate {action();};
+            var b=StudioTheme.Button(title,primary); StudioTheme.Put(parent,b,x,y,width,34); b.Click+=delegate {action();};
+            return b;
         }
         private void Reload()
         {
@@ -136,8 +163,14 @@ namespace BotUpdater
                 .Select(Path.GetFileNameWithoutExtension).OrderByDescending(n=>n).ToArray());
             if(clips.Items.Count>0) clips.SelectedIndex = previous!=null && clips.Items.Contains(previous)?clips.Items.IndexOf(previous):0;
             else ReadClip();
+            libraryNotice.Text = clips.Items.Count == 0 ? "暂无录制。开启自动录制并完成本地对局。" : "已找到 " + clips.Items.Count + " 段录制，选择片段查看内容。";
         }
-        private void Pause(){ timer.Stop(); clock.Reset(); play.Text="播放"; }
+        internal void Pause(){ timer.Stop(); clock.Reset(); play.Text="播放"; }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { Pause(); timer.Dispose(); }
+            base.Dispose(disposing);
+        }
         private static float Number(string[] row,int index) { return float.Parse(row[index],CultureInfo.InvariantCulture); }
         private void ReadClip()
         {
@@ -177,10 +210,27 @@ namespace BotUpdater
         private void Draw(object sender,PaintEventArgs ev)
         {
             Graphics g=ev.Graphics;
-            using(var ink=new SolidBrush(StudioTheme.Text)) {
-                g.DrawString("走位与准心朝向",Font,ink,12,8); g.DrawString("鼠标相对轨迹 · 最近 1 秒",Font,ink,404,8);
+            int middle=plot.Width / 2;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using(var grid=new Pen(StudioTheme.Border))
+            {
+                g.DrawLine(grid,middle,0,middle,plot.Height);
+                for (int col=0;col<2;col++)
+                {
+                    int x=col*middle;
+                    for (int i=1;i<5;i++) g.DrawLine(grid,x+8,35+i*(plot.Height-45)/5,x+middle-8,35+i*(plot.Height-45)/5);
+                    for (int i=1;i<5;i++) g.DrawLine(grid,x+i*middle/5,35,x+i*middle/5,plot.Height-10);
+                }
             }
-            if(frames.Count==0)return;
+            using(var ink=new SolidBrush(StudioTheme.Text)) {
+                g.DrawString("走位与准心朝向",Font,ink,12,8); g.DrawString("鼠标轨迹 · 最近 1 秒",Font,ink,middle+12,8);
+            }
+            if(frames.Count==0)
+            {
+                TextRenderer.DrawText(g,"等待录制片段",Font,new Rectangle(0,40,middle,plot.Height-40),StudioTheme.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(g,"暂无鼠标数据",Font,new Rectangle(middle,40,middle,plot.Height-40),StudioTheme.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+                return;
+            }
             int end=timeline.Value,start=end;
             while(start>0 && frames[end].Time-frames[start-1].Time<=1)start--;
             DrawTrail(g,start,end,false); DrawTrail(g,start,end,true);
@@ -195,8 +245,8 @@ namespace BotUpdater
                 float y=mouse?f.MouseY-current.MouseY:current.Y-f.Y;
                 points.Add(new PointF(x,y));extent=Math.Max(extent,Math.Max(Math.Abs(x),Math.Abs(y)));
             }
-            float scale=Math.Min(mouse?2f:1f,78f/extent);
-            int cx=mouse?581:188,cy=124;
+            float scale=Math.Min(mouse?2f:1f,Math.Min(plot.Width/4f-14, (plot.Height-43)/2f-8)/extent);
+            int cx=mouse?plot.Width*3/4:plot.Width/4,cy=(plot.Height+35)/2;
             var scaled=points.Select(p=>new PointF(cx+p.X*scale,cy+p.Y*scale)).ToArray();
             using(var pen=new Pen(StudioTheme.Accent,2)){
                 if(scaled.Length>1)g.DrawLines(pen,scaled);
