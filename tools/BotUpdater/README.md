@@ -4,9 +4,15 @@
 
 ## 使用
 
-完全退出 CS2 和旧 Studio。本工作区直接打开 `outputs/CS2BotUpdater/CS2BotStudio-2.19.exe`，点击「更新 v2.19.0」，再点「启动机器人模式」。从 ZIP 升级时，将整个便携包解压到原 Studio 目录，合并 releases 并保留原 backup，再打开包里的 CS2BotStudio.exe。2.10 安装时也会备份原有 BotState 插件。初次使用的朋友先按原项目说明安装基础模组，再完整解压便携包。
+完全退出 CS2 和旧 Studio。本工作区直接打开 `outputs/CS2BotUpdater/CS2BotStudio-2.20.exe`，点击「更新 v2.20.0」，再点「启动机器人模式」。从 ZIP 升级时，将整个便携包解压到原 Studio 目录，合并 releases 并保留原 backup，再打开包里的 CS2BotStudio.exe。2.10 安装时也会备份原有 BotState 插件。初次使用的朋友先按原项目说明安装基础模组，再完整解压便携包。
 
 在 Studio 选择游戏的 `game/csgo` 目录并点击更新。保留旁边的 `releases` 和 `backup` 目录。安装器使用本地版本清单，校验包和原版文件后再安装。完成设置后使用 Studio 的「启动机器人模式」。也可以用原版 Panel 启动后执行 `exec botstudio`。恢复原版前先退出游戏。
+
+## v2.20.0 正式倒计时内的准备动作
+
+- 准备动作等队伍亮相结束才开始。15 秒倒计时中，每队最多三名 BOT 错开活动，依次可能看到左右转头、看队友或点头、快速切枪切刀、短蹲再起身。最后三秒保留给面向实际开局路线。
+- 在「人机行为规则」打开「开局准备期小动作」。如果你移除了某项动作，BOT 会继续按剩下的规则活动。
+- 在游戏控制台输入 `bot_crosshair`。可以看 `freeze_actual`（实际转头采样）、`freeze_switches`（确认完成的武器切换）和 `freeze_duck_native`（游戏实际进入蹲姿的次数）。
 
 ## v2.19.0 多人模仿、道具库存和支援
 

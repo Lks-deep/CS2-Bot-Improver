@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.19.0";
+    public override string ModuleVersion => "2.20.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -81,6 +81,7 @@ public sealed partial class BotCrosshair : BasePlugin
         public int Action;
         public bool FreezeFacing;
         public Aim? FreezeGoal;
+        public long FreezeWeaponToken;
         public long MoveToken;
         public long ActionButton;
         public long InspectButton;
@@ -320,7 +321,7 @@ public sealed partial class BotCrosshair : BasePlugin
             $"API={controller?.ApiVersion ?? 0} active={active} contacts={contacts} corners={corners} walks={walks} " +
             $"knives={knives} draws={draws} rotations={rotations} failures={failures} " +
             $"opening_nav={(moveTo != null ? "on" : "native")} opening_routes={openingRoutes} opening_chats={openingChats} " +
-            $"warmups={warmups} freeze_actual={freezeMotion}/{freezeMeasured} freeze_confirmed={freezeConfirmed}/{freezeMeasured} freeze_direct={freezeFallback} freeze_facing={freezeFacings} sways={freezeSways} looks={freezeLooks} nods={freezeNods} ducks={freezeDucks} feints={feints} wide_peeks={widePeeks} spin_jumps={spinJumps} spin_airborne={spinAirborne} " +
+            $"warmups={warmups} freeze_actual={freezeMotion}/{freezeMeasured} freeze_confirmed={freezeConfirmed}/{freezeMeasured} freeze_direct={freezeFallback} freeze_facing={freezeFacings} sways={freezeSways} looks={freezeLooks} nods={freezeNods} ducks={freezeDucks} freeze_switches={freezeSwitches} freeze_duck_native={freezeDucksConfirmed} feints={feints} wide_peeks={widePeeks} spin_jumps={spinJumps} spin_airborne={spinAirborne} " +
             $"callouts={contactChats} short_checks={shortChecks} trade_orders={trades} site_orders={siteHolds} " +
             $"eco={ecoCalls} rifle_shares={sharedRifles} jump_checks={jumpChecks} opening_flashes={openingFlashes} " +
             $"native_tuned={nativeTuned} native_rejected={nativeRejected} shoulder_holds={shoulderHolds} " +
@@ -347,6 +348,7 @@ public sealed partial class BotCrosshair : BasePlugin
     private void Release(int slot)
     {
         if (!states.Remove(slot, out State? state) || controller == null) return;
+        ReleaseFreezeWeapon(slot,state);
         LeaveRoute(slot,state);
         StopTravelRun(slot, state);
         StopBrake(slot, state);
