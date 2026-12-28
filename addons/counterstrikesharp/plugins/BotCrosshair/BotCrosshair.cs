@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.20.0";
+    public override string ModuleVersion => "2.20.1";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 

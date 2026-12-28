@@ -16,13 +16,15 @@ public sealed partial class BotCrosshair
     private const int Peek = 1, Spin = 2, Shoulder = 3;
     private int feints, widePeeks, spinJumps, spinAirborne, warmups, shoulderHolds, repeeks;
     private enum WarmupHabit { Sway, Look, Nod, Crouch, Switch, Inspect, Idle }
+    private readonly record struct FreezeTurn(float At, Vector2 Offset);
     private sealed class FreezeActor(uint pawn, WarmupHabit habit, float start, float end)
     {
         public readonly uint Pawn = pawn;
         public readonly WarmupHabit Habit = habit;
         public readonly float Start = start, End = end;
-        public Aim Initial, Friend;
-        public float Sweep, NextSwitch;
+        public Aim Initial;
+        public FreezeTurn[]? Turns;
+        public float NextSwitch;
         public FreezeActor? Next;
         public int Switches;
         public LockTarget GunSlot, AwaitedWeapon;
@@ -116,6 +118,7 @@ public sealed partial class BotCrosshair
         if (studio.Inspect && studio.Allows("FreezeInspect")) choices.Add(WarmupHabit.Inspect);
         if (choices.Count == 0 && studio.Allows("FreezeKnife")) choices.Add(WarmupHabit.Idle);
         if (choices.Count == 0 || available < 0.35f) return;
+        var starts = new List<float>();
         foreach (var team in bots)
         {
             var human = roster.FirstOrDefault(p => !p.IsBot && p.PawnIsAlive && p.TeamNum == team.Key && p.PlayerPawn.Value?.AbsOrigin != null);
@@ -124,19 +127,13 @@ public sealed partial class BotCrosshair
             int count = Math.Min(ordered.Length,3);
             var looks = choices.Where(h => h is WarmupHabit.Sway or WarmupHabit.Look or WarmupHabit.Nod).ToList();
             var other = choices.Where(h => !looks.Contains(h)).ToArray();
-            float spacing = MathF.Min(1, available/10f);
-            FreezeActor? Plan(CCSPlayerController player, WarmupHabit habit, float delay)
-            {
-                float start = MathF.Min(available*0.78f,(delay + Random.Shared.NextSingle()*0.36f)*spacing);
-                float duration = MathF.Min(available-start-0.025f,habit == WarmupHabit.Switch ? 2.2f :
-                    habit == WarmupHabit.Crouch ? 1.15f : 1.55f+Random.Shared.NextSingle()*0.60f);
-                return duration >= 0.28f ? new(player.PlayerPawn.Value!.EntityHandle.Raw,habit,now+start,now+start+duration) : null;
-            }
+            int viewSlots = Math.Min(2,count > 1 && choices.Contains(WarmupHabit.Switch) ? count-1 : count);
+            var gestures = new List<(CCSPlayerController Player, WarmupHabit Habit)>();
             for (int i=0;i<count;i++)
             {
                 var player = ordered[i];
                 WarmupHabit habit;
-                if (i < 2 && looks.Count > 0)
+                if (i < viewSlots && looks.Count > 0)
                 {
                     habit = i == 0 && looks.Contains(WarmupHabit.Sway) ? WarmupHabit.Sway : looks[Random.Shared.Next(looks.Count)];
                     looks.Remove(habit);
@@ -145,14 +142,49 @@ public sealed partial class BotCrosshair
                     habit=WarmupHabit.Switch;
                 else if (other.Length > 0) habit=other[i%other.Length];
                 else continue;
-                var actor = Plan(player,habit,0.8f+i*2.45f);
-                if (actor == null) continue;
-                // Keep any second gesture apart from both this bot's turn and the switch sequence.
-                if (available >= 8f && i == Math.Min(1,count-1) && actor.Habit != WarmupHabit.Crouch &&
-                    choices.Contains(WarmupHabit.Crouch))
-                    actor.Next = Plan(player,WarmupHabit.Crouch,8.45f);
-                warmupActors[player.Slot]=actor;
+                gestures.Add((player,habit));
             }
+            var viewers = gestures.Where(g => g.Habit is WarmupHabit.Sway or WarmupHabit.Look or WarmupHabit.Nod).ToArray();
+            if (available >= 8 && viewers.Length > 0 && choices.Contains(WarmupHabit.Crouch) &&
+                gestures.All(g => g.Habit != WarmupHabit.Crouch))
+                gestures.Add((viewers[Random.Shared.Next(viewers.Length)].Player,WarmupHabit.Crouch));
+            ScheduleFreezeGestures(gestures,starts,now,available);
+        }
+    }
+
+    private void ScheduleFreezeGestures(List<(CCSPlayerController Player, WarmupHabit Habit)> gestures,
+        List<float> starts, float now, float available)
+    {
+        if (gestures.Count == 0) return;
+        var sequence=gestures.ToArray();
+        Random.Shared.Shuffle(sequence);
+        float scale=MathF.Min(1,available/10f);
+        float cursor=(0.3f+Random.Shared.NextSingle()*0.9f)*scale;
+        float separation=0.42f*scale;
+        for (int i=0;i<sequence.Length;i++)
+        {
+            var (player,habit)=sequence[i];
+            // A team takes turns. Offset starts that would match another team's gesture.
+            foreach (float prior in starts)
+                if (MathF.Abs(cursor-prior)<separation) cursor=prior+separation;
+            float wanted=habit switch
+            {
+                WarmupHabit.Switch => 2.2f,
+                WarmupHabit.Crouch => 1.15f,
+                _ => 1.45f+Random.Shared.NextSingle()*0.60f
+            };
+            float gap=(0.24f+Random.Shared.NextSingle()*0.52f)*scale;
+            int later=sequence.Length-i-1;
+            float timeLeft=available-cursor-0.025f;
+            float budget=available<6 ? (timeLeft-later*gap)/(later+1) : timeLeft-later*(0.40f+gap);
+            float duration=MathF.Min(wanted,budget);
+            if (duration<0.28f) continue;
+            var actor = new FreezeActor(player.PlayerPawn.Value!.EntityHandle.Raw,habit,now+cursor,now+cursor+duration);
+            if (warmupActors.TryGetValue(player.Slot,out var first)) first.Next=actor;
+            else warmupActors[player.Slot]=actor;
+            starts.Add(cursor);
+            starts.Sort();
+            cursor+=duration+gap;
         }
     }
 
@@ -215,6 +247,44 @@ public sealed partial class BotCrosshair
         return friend.Player==null ? new(initial.Pitch,Aim.Wrap(initial.Yaw+35)) : Aim.Toward(friend.Point-eye);
     }
 
+    private static FreezeTurn[] FreezeTurns(FreezeActor actor, Aim? friend)
+    {
+        float sign=Random.Shared.Next(2)==0 ? -1 : 1;
+        float scale=Math.Clamp((actor.End-actor.Start)/1.4f,0.35f,1f);
+        float first=0.15f+Random.Shared.NextSingle()*0.08f;
+        float second=0.40f+Random.Shared.NextSingle()*0.12f;
+        float third=0.66f+Random.Shared.NextSingle()*0.13f;
+        if (friend is { } target && actor.Initial.OffsetTo(target).Length()>19)
+        {
+            Vector2 look=actor.Initial.OffsetTo(target);
+            return [new(0,Vector2.Zero),new(first,look),new(first+0.10f,look),
+                new(second,new(-4*sign,look.Y*0.25f)),new(third,new(7*sign,-30*sign*scale)),new(1,Vector2.Zero)];
+        }
+        if (actor.Habit==WarmupHabit.Nod)
+        {
+            float pitch=(17+Random.Shared.NextSingle()*8)*sign*scale;
+            return [new(0,Vector2.Zero),new(first,new(pitch,8*sign)),new(second,new(-pitch*0.86f,-9*sign)),
+                new(third,new(pitch*0.55f,5*sign)),new(1,Vector2.Zero)];
+        }
+
+        float left=(51+Random.Shared.NextSingle()*24)*sign*scale;
+        float right=-(40+Random.Shared.NextSingle()*23)*sign*scale;
+        float settle=(26+Random.Shared.NextSingle()*25)*sign*scale;
+        return [new(0,Vector2.Zero),new(first,new(8*sign,left)),new(second,new(-12*sign,right)),
+            new(third,new(5*sign,settle)),new(1,Vector2.Zero)];
+    }
+
+    private static Aim FreezeView(FreezeActor actor, FreezeTurn[] turns, float progress)
+    {
+        int index=1;
+        while (index<turns.Length-1 && progress>turns[index].At) index++;
+        var last=turns[index-1];
+        var next=turns[index];
+        float fraction=EaseFreeze((progress-last.At)/(next.At-last.At));
+        Vector2 offset=Vector2.Lerp(last.Offset,next.Offset,fraction);
+        return new(Math.Clamp(actor.Initial.Pitch+offset.X,-33,33),Aim.Wrap(actor.Initial.Yaw+offset.Y));
+    }
+
     private void ReadSettings()
     {
         try
@@ -268,8 +338,8 @@ public sealed partial class BotCrosshair
         {
             actor.Began=true;
             actor.Initial=ReadView(pawn);
-            actor.Friend=FriendView(slot,pawn,actor.Initial);
-            actor.Sweep=(33+Random.Shared.NextSingle()*19)*(Random.Shared.Next(2)==0 ? -1 : 1);
+            if (actor.Habit is WarmupHabit.Sway or WarmupHabit.Look or WarmupHabit.Nod)
+                actor.Turns=FreezeTurns(actor,actor.Habit==WarmupHabit.Look ? FriendView(slot,pawn,actor.Initial) : null);
             warmups++;
             if (actor.Habit==WarmupHabit.Sway) freezeSways++;
             if (actor.Habit==WarmupHabit.Look) freezeLooks++;
@@ -296,16 +366,11 @@ public sealed partial class BotCrosshair
             CrouchDuringFreeze(slot,state,pawn,actor,t);
             return;
         }
-        float wave=EaseFreeze(t/0.24f)-1.75f*EaseFreeze((t-0.32f)/0.33f)+0.75f*EaseFreeze((t-0.75f)/0.25f);
-        if (actor.Habit==WarmupHabit.Look)
+        if (actor.Turns is { } turns)
         {
-            var offset=actor.Initial.OffsetTo(actor.Friend);
-            float look=EaseFreeze(t/0.32f)-EaseFreeze((t-0.72f)/0.28f);
-            state.View=new(Math.Clamp(actor.Initial.Pitch+offset.X*look,-25,25),Aim.Wrap(actor.Initial.Yaw+offset.Y*look));
+            state.View=FreezeView(actor,turns,t);
+            PublishFreezeView(slot,state,pawn,bot);
         }
-        else if (actor.Habit==WarmupHabit.Nod) state.View=new(Math.Clamp(actor.Initial.Pitch+wave*12,-25,25),actor.Initial.Yaw);
-        else state.View=new(Math.Clamp(actor.Initial.Pitch+wave*3,-25,25),Aim.Wrap(actor.Initial.Yaw+actor.Sweep*wave));
-        PublishFreezeView(slot,state,pawn,bot);
     }
     private void SwitchDuringFreeze(int slot, State state, CCSPlayerPawn pawn, FreezeActor actor, float now)
     {

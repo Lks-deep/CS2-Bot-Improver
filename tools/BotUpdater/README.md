@@ -4,9 +4,14 @@
 
 ## 使用
 
-完全退出 CS2 和旧 Studio。本工作区直接打开 `outputs/CS2BotUpdater/CS2BotStudio-2.20.exe`，点击「更新 v2.20.0」，再点「启动机器人模式」。从 ZIP 升级时，将整个便携包解压到原 Studio 目录，合并 releases 并保留原 backup，再打开包里的 CS2BotStudio.exe。2.10 安装时也会备份原有 BotState 插件。初次使用的朋友先按原项目说明安装基础模组，再完整解压便携包。
+完全退出 CS2 和旧 Studio。本工作区直接打开 `outputs/CS2BotUpdater/CS2BotStudio-2.20.1.exe`，点击「更新 v2.20.1」，再点「启动机器人模式」。从 ZIP 升级时，将整个便携包解压到原 Studio 目录，合并 releases 并保留原 backup，再打开包里的 CS2BotStudio.exe。2.10 安装时也会备份原有 BotState 插件。初次使用的朋友先按原项目说明安装基础模组，再完整解压便携包。
 
 在 Studio 选择游戏的 `game/csgo` 目录并点击更新。保留旁边的 `releases` 和 `backup` 目录。安装器使用本地版本清单，校验包和原版文件后再安装。完成设置后使用 Studio 的「启动机器人模式」。也可以用原版 Panel 启动后执行 `exec botstudio`。恢复原版前先退出游戏。
+
+## v2.20.1 转头幅度和动作间隔
+
+- 准备期左右扫视的角度更大，一次动作内会更快地往返看几次。方向、幅度和每次转头所花的时间各自随机。
+- 每回合重排准备动作的顺序和间隔。同队 BOT 轮流做小动作，开局快速切枪切刀照常执行，最后三秒仍用于面向实际去处。
 
 ## v2.20.0 正式倒计时内的准备动作
 
