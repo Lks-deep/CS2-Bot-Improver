@@ -14,12 +14,13 @@ public sealed partial class BotCrosshair
     private const string MoveToSignature = "F2 0F 10 02 F2 0F 11 81 E8 02 00 00 8B 42 08 48 8D 91 E0 02 00 00 89 81 F0 02 00 00 44 89 81 F4 02 00 00 E9";
     private const int FastestRoute = 1;
 
-    private sealed class OpeningAssignment(OpeningRoute route, nint pawn, byte team)
+    private sealed class OpeningAssignment(OpeningRoute route, nint pawn, byte team, Vector3 spawn)
     {
         public readonly OpeningRoute Route = route;
         public RecordedRoutes.Entry? Sample;
         public readonly nint Pawn = pawn;
         public readonly byte Team = team;
+        public readonly Vector3 Spawn = spawn;
         public bool Started;
         public bool Learned;
         public float PeakRunSpeed;
@@ -101,6 +102,29 @@ public sealed partial class BotCrosshair
         if (Utilities.GetGameRules()?.WarmupPeriod == true) return;
         openingStarted = Server.CurrentTime;
         if (!studio.Allows("Plans") || moveTo == null) return;
+        // Keep the same assignments that the bots faced during the countdown.
+        // Only recalculate if a player joined, left, or received another spawn.
+        var players = BotStudio.GameRoster.Players().Where(EligibleBot).ToArray();
+        if (openings.Count != players.Length || players.Any(p =>
+            !openings.TryGetValue(p.Slot, out var job) || job.Pawn != p.PlayerPawn.Value!.Handle ||
+            Vector3.DistanceSquared(job.Spawn, Position(p.PlayerPawn.Value!.AbsOrigin!)) > 64 * 64))
+            PrepareOpeningAssignments();
+        foreach (var team in openings.Values.GroupBy(job => job.Team))
+        {
+            if (priorPlans.TryGetValue(team.Key, out var last)) recentPlans[team.Key] = last;
+            priorPlans[team.Key] = PlanFor(team.Key);
+        }
+        if (openings.Count > 0) announceAt = openingStarted + 0.55f;
+        if (studio.ApplyHabits && studio.Allows("Spawn") && Utilities.GetPlayerFromSlot(0) is { IsBot:false } host &&
+            host.TeamNum is 2 or 3 && !openings.Values.Any(a => a.Team == host.TeamNum && a.Sample.HasValue))
+            host.PrintToChat($"[Studio] 本回合没有同出生位的可用开局录制（本图 {routes.OpeningCount} 段），继续原战术。");
+    }
+
+    private void PrepareOpeningAssignments()
+    {
+        openings.Clear();
+        openingPlans.Clear();
+        if (!studio.Allows("Plans") || moveTo == null || Utilities.GetGameRules()?.WarmupPeriod == true) return;
         ChoosePlans();
 
         var teams = BotStudio.GameRoster.Players().Where(EligibleBot).GroupBy(p => p.TeamNum);
@@ -110,6 +134,7 @@ public sealed partial class BotCrosshair
             var players = team.ToDictionary(p => p.Slot);
             if (players.Count < 4 && plan is DustPlan.DelayedLong or DustPlan.MidToB) plan = DustPlan.Default;
             if (players.Count < 3 && plan == DustPlan.BRush) plan = DustPlan.Default;
+            roundPlans[team.Key] = plan;
             var assigned = DustOpenings.Assign(team.Key, plan, players.Values.Select(p =>
                 new OpeningSpawn(p.Slot, Position(p.PlayerPawn.Value!.AbsOrigin!))),
                 Seconds("OpeningHold"), Seconds("DelayedAttack"), Random.Shared);
@@ -131,23 +156,38 @@ public sealed partial class BotCrosshair
             foreach (var entry in assigned)
             {
                 var pawn = players[entry.Key].PlayerPawn.Value!;
-                var job = new OpeningAssignment(entry.Value, pawn.Handle, team.Key);
+                var job = new OpeningAssignment(entry.Value, pawn.Handle, team.Key, Position(pawn.AbsOrigin!));
                 if (entry.Key == learnedSlot) job.Sample = recorded[0].Entry;
                 openings.Add(entry.Key, job);
             }
             if (assigned.Count > 0)
             {
-                if (priorPlans.TryGetValue(team.Key, out var last)) recentPlans[team.Key] = last;
-                priorPlans[team.Key] = plan;
                 openingPlans.Add(team.Key, assigned.Count < 4 && plan != DustPlan.BRush ? "首段分路" :
                     assigned.Values.Any(DustOpenings.IsLongFlash) ? (plan == DustPlan.SplitA ? "两人 A 大配闪，两人 A 小夹 A" : "A 大双人抢位，闪光支援") : DustOpenings.Name(team.Key, plan));
             }
         }
-        if (openings.Count > 0) announceAt = openingStarted + 0.55f;
-        if (studio.ApplyHabits && studio.Allows("Spawn") && Utilities.GetPlayerFromSlot(0) is { IsBot:false } host &&
-            host.TeamNum is 2 or 3 && !openings.Values.Any(a => a.Team == host.TeamNum && a.Sample.HasValue))
-            host.PrintToChat($"[Studio] 本回合没有同出生位的可用开局录制（本图 {routes.OpeningCount} 段），继续原战术。");
+    }
 
+    private Aim? OpeningLook(int slot, CCSPlayerPawn pawn, CCSBot bot)
+    {
+        if (pawn.AbsOrigin is not {} origin) return null;
+        Vector3 position = Position(origin);
+        if (openings.TryGetValue(slot,out var opening) && opening.Pawn == pawn.Handle)
+        {
+            if (opening.Sample is { } sample)
+                return sample.Run.Frames[sample.Index].View;
+            Vector3[] legs = [opening.Route.Entry ?? opening.Route.Via ?? opening.Route.Target,
+                opening.Route.Via ?? opening.Route.Target, opening.Route.Second ?? opening.Route.Target, opening.Route.Target];
+            foreach (var leg in legs)
+                if (!OpeningRoute.Reached(position,leg)) return Aim.Toward(new(leg.X-position.X,leg.Y-position.Y,0));
+            return null;
+        }
+        // On other maps use a genuine native destination, if one exists.
+        Vector3 goal = Position(bot.GoalPosition);
+        Vector3 delta = goal-position;
+        delta.Z=0;
+        return goal.LengthSquared()>1 && delta.LengthSquared()>120*120 && delta.LengthSquared()<3500*3500
+            ? Aim.Toward(delta) : null;
     }
 
     private bool UpdateOpening(int slot, State state, CCSBot bot, Vector3 position, float now, bool danger, bool grounded)

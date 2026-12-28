@@ -115,7 +115,7 @@ internal sealed partial class RecordedRoutes
             yield return start == 0 ? frames : frames.GetRange(start, frames.Count-start);
     }
 
-    internal Entry? Match(Vector3 pos,Vector3 goal,int gun,Aim current)
+    internal Entry? Match(Vector3 pos,Vector3 goal,int gun,Aim current,float minimumSeconds=0)
     {
         var (cx,cy)=Cell(pos);
         Vector2 route = new(goal.X-pos.X,goal.Y-pos.Y);
@@ -129,6 +129,7 @@ internal sealed partial class RecordedRoutes
             foreach(var e in entries)
             {
                 var f=e.Run.Frames[e.Index];
+                if (e.Run.Frames[^1].Time-f.Time<minimumSeconds) continue;
                 if (f.Gun!=Weapon(gun) || Math.Abs(f.Pos.Z-pos.Z)>16) continue;
                 float distance=Vector3.DistanceSquared(f.Pos,pos);
                 if (distance>40*40) continue;

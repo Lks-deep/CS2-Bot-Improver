@@ -58,6 +58,7 @@ internal static class HabitChecks
             StudioSettings.SaveFile(config,StudioSettings.Serialize(savedRules));
             var restored = StudioSettings.Load(config);
             Check(restored.Allows("Crouch") && !restored.Allows("Rotate"),"Restore only selected rule");
+            Check(restored.Allows("Nod") && restored.Allows("FreezeFace"),"Existing rule settings include new countdown gestures and departure facing");
             var ticks = new ReplayTick[24];
             var cmds = new ReplayCommandFrame[24];
             for (int i = 0; i < ticks.Length; i++)

@@ -260,6 +260,11 @@ internal static class RouteChecks
         var beforeFlick = new Aim(0, 0);
         turn = Vector2.Zero;
         var afterOneTick = beforeFlick.Advance(new Aim(0, 110), 1f / 64f, false, ref turn);
+        var heldAngle = new Aim(2, 45);
+        var microVelocity = Vector2.Zero;
+        for (int tick = 0; tick < 64; tick++)
+            heldAngle = heldAngle.Advance(new Aim(2,45+(tick%2==0?0.15f:-0.15f)),1f/64,true,ref microVelocity);
+        Expect(heldAngle == new Aim(2,45), "A held preaim ignores sub-degree alternating target noise");
         Expect(afterOneTick.Yaw is > 0 and < 2, "A new enemy across the screen does not produce a one-tick snap");
 
         Vector3 east = new(220, 0, 0);

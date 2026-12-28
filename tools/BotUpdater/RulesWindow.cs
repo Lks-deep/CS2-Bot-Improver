@@ -21,11 +21,13 @@ namespace BotUpdater
 
         private static readonly Rule[] Rules = {
             new Rule("Sway","准备期","左右晃视角","开局倒计时时，少量人机左右转头活动一下。每次转动的幅度和方向都可能不同。"),
-            new Rule("Look","准备期","转头看队友","看附近队友，再找另一位。只有一个合适目标时只看一次。"),
+            new Rule("Look","准备期","转头看队友","转头看附近的队友，优先看真人玩家，稍停后转回来。"),
+            new Rule("Nod","准备期","上下点头","倒计时时，随机选中少量人机做一次轻微的上下点头。"),
             new Rule("Crouch","准备期","蹲下再站起","准备期单独做一次短蹲，松键起身。"),
             new Rule("Switch","准备期","快速切枪切刀","尝试枪和刀往返切换两次，受当前武器限制。"),
             new Rule("FreezeInspect","准备期","开局检视刀","拿刀后尝试按一次检视，需开启刀具检视。"),
             new Rule("FreezeKnife","准备期","空闲时拿刀","被选中做准备动作的人机，动作结束后切刀。切枪和检视也有自己的开关。"),
+            new Rule("FreezeFace","准备期","最后三秒面向去处","倒计时只剩三秒时停止小动作，平滑转向本回合分配的首段路线，准备出发。"),
             new Rule("OpeningRun","移动","开局跑动抢身位","沙二开局按分工跑向自己的位置。关闭沙二开局分路后，这条规则也不会触发。"),
             new Rule("Run","移动","安全路段跑动","远离危险点且没有交火信息时，主动取消静步赶路。"),
             new Rule("Knife","移动","安全路段切刀","赶路时尝试拿刀，接近交火位置或遇险时切回枪。"),
@@ -213,7 +215,7 @@ namespace BotUpdater
             detailTitle.Text = action.Enabled ? ((Rule)rows.SelectedItems[0].Tag).Name : "规则说明";
             detail.Text=action.Enabled ? ((Rule)rows.SelectedItems[0].Tag).Detail :
                 (removed.Checked ? "这里没有已删除的规则。" : "本分类的规则已全部删除。");
-            if (notice.Text.Length==0) notice.Text="准备期全场错开安排一到两名人机。保存后下一回合生效。";
+            if (notice.Text.Length==0) notice.Text="准备期每队错开安排两到三名人机。保存后下一回合生效。";
         }
 
         internal void RefreshFromDisk()

@@ -20,6 +20,13 @@ internal readonly record struct Aim(float Pitch, float Yaw)
     {
         Vector2 error = OffsetTo(target);
         float distance = error.Length();
+        // Ignore tiny changes in the same held angle. They are especially
+        // visible when the bot is standing still and scanning an entrance.
+        if (checkingCorner && distance < 0.24f)
+        {
+            velocity = Vector2.Zero;
+            return this;
+        }
         if (distance < 0.03f)
         {
             velocity = Vector2.Zero;

@@ -15,117 +15,184 @@ public sealed partial class BotCrosshair
     private float freezeStart;
     private const int Peek = 1, Spin = 2, Shoulder = 3;
     private int feints, widePeeks, spinJumps, spinAirborne, warmups, shoulderHolds, repeeks;
-    private enum WarmupHabit { Sway, Crouch, Switch, Inspect, Look, Idle }
-    private readonly Dictionary<int, (uint Pawn, WarmupHabit Habit, float Start)> warmupActors = new();
-    private bool pickedWarmupActors, roundOver;
-    private int winningTeam, freezeSways, freezeLooks, freezeDucks;
-    private WarmupHabit? lastWarmupView;
+    private enum WarmupHabit { Sway, Look, Nod, Crouch, Switch, Inspect, Idle }
+    private sealed class FreezeActor(uint pawn, WarmupHabit habit, float start, float end)
+    {
+        public readonly uint Pawn = pawn;
+        public readonly WarmupHabit Habit = habit;
+        public readonly float Start = start, End = end;
+        public Aim Initial, Friend;
+        public float Sweep, NextSwitch;
+        public int Switches = 4;
+        public bool Began, Finished, Pressed;
+    }
+    private readonly Dictionary<int,FreezeActor> warmupActors = new();
+    private bool pickedWarmupActors, roundOver, freezeOpeningPrepared;
+    private int winningTeam, freezeSways, freezeLooks, freezeDucks, freezeNods, freezeFacings;
     private MemoryFunctionVoid<nint,nint>? freezeEyeAngles;
     private QAngle? freezeAngle;
-    private int freezeMeasured, freezeMotion, freezeFallback;
-    private readonly Dictionary<int,Aim> previousFreezeView = new();
-    private const float FreezeGestureSeconds = 2.8f;
+    private bool freezeNetworked;
+    private int freezeMeasured, freezeMotion, freezeFallback, freezeConfirmed;
+    private readonly Dictionary<int,Aim> previousFreezeView = new(), requestedFreezeView = new();
+    private readonly HashSet<int> freezeFailed = new();
 
     private void ResolveFreezeView()
     {
         freezeEyeAngles = null;
         freezeAngle = null;
-        if (!OperatingSystem.IsWindows()) return;
+        freezeNetworked = false;
         try
         {
+            freezeNetworked = CounterStrikeSharp.API.Modules.Memory.Schema.IsSchemaFieldNetworked("CCSPlayerPawn","m_angEyeAngles");
+            if (!OperatingSystem.IsWindows()) return;
             // Same CCSPlayerPawn::SetEyeAngles signature as the pinned BotController gamedata.
             var function = new MemoryFunctionVoid<nint,nint>("48 89 7C 24 ? 55 48 8B EC 48 81 EC ? ? ? ? 48 8B F9 48 8D 4D ? E8 ? ? ? ? F2 0F 10 87 ? ? ? ? 48 8B CF 8B 87 ? ? ? ? F2 0F 11 87");
             if (function.Handle == 0) return;
             freezeAngle = new QAngle(0,0,0);
             freezeEyeAngles = function;
         }
-        catch (Exception ex) { Logger.LogWarning(ex,"[Studio Freeze] Native view fallback unavailable"); }
+        catch (Exception ex) { Logger.LogWarning(ex,"[Studio Freeze] Native view setter unavailable"); }
     }
 
-    private void PublishFreezeView(CCSPlayerPawn pawn, Aim view)
+    private void PublishFreezeView(int slot, State state, CCSPlayerPawn pawn, CCSBot bot)
     {
-        // Freeze ticks can lack a simulated usercmd on a listen server. Publish the
-        // same angle directly through the engine setter when available.
-        if (freezeEyeAngles == null || freezeAngle == null) return;
-        freezeAngle.X = view.Pitch;
-        freezeAngle.Y = view.Yaw;
-        freezeAngle.Z = 0;
-        freezeEyeAngles.Invoke(pawn.Handle,freezeAngle.Handle);
-        freezeFallback++;
+        Aim actual = ReadView(pawn);
+        // Measure the value left by the engine on the following tick, before writing.
+        if (requestedFreezeView.TryGetValue(slot,out var expected))
+        {
+            freezeMeasured++;
+            if (previousFreezeView.TryGetValue(slot,out var before) && before.OffsetTo(actual).Length() > 0.2f) freezeMotion++;
+            if (actual.OffsetTo(expected).Length() < 2f) freezeConfirmed++;
+        }
+        previousFreezeView[slot] = actual;
+        requestedFreezeView[slot] = state.View;
+        SetViewToken(slot,state);
+        SetNativeView(bot,state.View);
+        // Some frozen pawns receive no simulated movement command. Keep the engine's
+        // camera fields and the replicated eye angles aligned even without a view token.
+        if (actual.OffsetTo(state.View).Length() > 0.02f ||
+            new Aim(pawn.V_angle.X,pawn.V_angle.Y).OffsetTo(state.View).Length() > 0.02f)
+        {
+            if (freezeEyeAngles != null && freezeAngle != null)
+            {
+                freezeAngle.X = state.View.Pitch;
+                freezeAngle.Y = state.View.Yaw;
+                freezeAngle.Z = 0;
+                freezeEyeAngles.Invoke(pawn.Handle,freezeAngle.Handle);
+            }
+            pawn.EyeAngles.X = pawn.V_angle.X = state.View.Pitch;
+            pawn.EyeAngles.Y = pawn.V_angle.Y = state.View.Yaw;
+            pawn.EyeAngles.Z = pawn.V_angle.Z = 0;
+            if (freezeNetworked) Utilities.SetStateChanged(pawn,"CCSPlayerPawn","m_angEyeAngles");
+            freezeFallback++;
+        }
     }
 
+    private void ResetFreeze()
+    {
+        warmupActors.Clear();
+        previousFreezeView.Clear();
+        requestedFreezeView.Clear();
+        freezeFailed.Clear();
+        pickedWarmupActors = freezeOpeningPrepared = false;
+    }
 
-    private void PickWarmupActors()
+    private void PickWarmupActors(float now, float available)
     {
         var roster = GameRoster.Players().ToArray();
-        var humanTeams = roster.Where(p => !p.IsBot && p.TeamNum is 2 or 3).Select(p => p.TeamNum).ToHashSet();
-        var human = roster.FirstOrDefault(p => !p.IsBot && p.PawnIsAlive && p.PlayerPawn.Value?.AbsOrigin != null);
-        Vector3? humanPosition = human?.PlayerPawn.Value?.AbsOrigin is {} at ? Position(at) : null;
-        var bots = roster.Where(EligibleBot).OrderByDescending(p => humanTeams.Contains(p.TeamNum))
-            .ThenBy(p => humanPosition is {} near ? Vector3.DistanceSquared(Position(p.PlayerPawn.Value!.AbsOrigin!),near) + Random.Shared.Next(0,10000) : Random.Shared.Next(0,10000)).ToArray();
+        var bots = roster.Where(EligibleBot).GroupBy(p => p.TeamNum).ToArray();
         if (bots.Length == 0) return;
         pickedWarmupActors = true;
-        previousFreezeView.Clear();
         var choices = new List<WarmupHabit>();
         if (studio.Allows("Sway")) choices.Add(WarmupHabit.Sway);
         if (studio.Allows("Look")) choices.Add(WarmupHabit.Look);
+        if (studio.Allows("Nod")) choices.Add(WarmupHabit.Nod);
         if (studio.Allows("Crouch")) choices.Add(WarmupHabit.Crouch);
         if (studio.Allows("Switch")) choices.Add(WarmupHabit.Switch);
         if (studio.Inspect && studio.Allows("FreezeInspect")) choices.Add(WarmupHabit.Inspect);
-
-        if (choices.Count == 0 && studio.Allows("FreezeKnife"))
+        if (choices.Count == 0 && studio.Allows("FreezeKnife")) choices.Add(WarmupHabit.Idle);
+        if (choices.Count == 0 || available < 0.35f) return;
+        foreach (var team in bots)
         {
-            var actor = bots[0];
-            warmupActors[actor.Slot] = (actor.PlayerPawn.Value!.EntityHandle.Raw, WarmupHabit.Idle, Server.CurrentTime);
-            return;
-        }
-        // Give the first available interval to a visible head movement, even in short freezes.
-        float start = Server.CurrentTime + 0.03f;
-        foreach (var actor in bots)
-        {
-            var available = choices.Where(h => h != WarmupHabit.Look ||
-                roster.Any(p => p.TeamNum == actor.TeamNum && p.PawnIsAlive && p.Slot != actor.Slot &&
-                    p.PlayerPawn.Value?.AbsOrigin != null)).ToArray();
-            if (available.Length == 0) continue;
-            var view = available.Where(h => h is WarmupHabit.Look or WarmupHabit.Sway).ToArray();
-            var pool = warmupActors.Count == 0 && view.Length > 0 ? view : available;
-            var habit = pool[Random.Shared.Next(pool.Length)];
-            if (warmupActors.Count == 0 && view.Length > 0)
+            var human = roster.FirstOrDefault(p => !p.IsBot && p.PawnIsAlive && p.TeamNum == team.Key && p.PlayerPawn.Value?.AbsOrigin != null);
+            Vector3? near = human?.PlayerPawn.Value?.AbsOrigin is {} at ? Position(at) : null;
+            var ordered = team.OrderBy(p => near is {} pos ? Vector3.DistanceSquared(Position(p.PlayerPawn.Value!.AbsOrigin!),pos) + Random.Shared.Next(0,18000) : Random.Shared.Next(0,18000)).ToArray();
+            int count = Math.Min(ordered.Length,Random.Shared.Next(2,4));
+            var pool = choices.ToList();
+            for (int i=0;i<count;i++)
             {
-                if (habit == lastWarmupView && view.Length > 1 && Random.Shared.Next(4) != 0)
-                    habit = view.First(h => h != lastWarmupView);
-                lastWarmupView = habit;
+                var actor = ordered[i];
+                var options = pool.Where(h => h != WarmupHabit.Look || roster.Any(p => p.TeamNum == actor.TeamNum && p.PawnIsAlive && p.Slot != actor.Slot && p.PlayerPawn.Value?.AbsOrigin != null)).ToArray();
+                if (options.Length == 0) options = choices.Where(h => h != WarmupHabit.Look).ToArray();
+                if (options.Length == 0) continue;
+                var looks = options.Where(h => h is WarmupHabit.Sway or WarmupHabit.Look or WarmupHabit.Nod).ToArray();
+                var candidates = i<2 && looks.Length>0 ? looks : options;
+                WarmupHabit habit = candidates[Random.Shared.Next(candidates.Length)];
+                pool.Remove(habit);
+                // Stagger throughout the available preparation time. A short
+                // countdown still starts all selected gestures early enough.
+                float delay = MathF.Min(available*0.58f,i*MathF.Min(2.2f,available*0.19f)+Random.Shared.NextSingle()*0.18f);
+                float duration = MathF.Min(available-delay,1.50f+Random.Shared.NextSingle()*0.85f);
+                if (duration<0.3f) continue;
+                warmupActors[actor.Slot] = new(actor.PlayerPawn.Value!.EntityHandle.Raw,habit,now+delay,now+delay+duration);
             }
-            warmupActors[actor.Slot] = (actor.PlayerPawn.Value!.EntityHandle.Raw, habit, start);
-            choices.Remove(habit);
-            if (warmupActors.Count == 2 || choices.Count == 0) break;
-            start += FreezeGestureSeconds + 0.15f;
+        }
+    }
+
+    private void TickFreeze(float now,CCSGameRules rules)
+    {
+        float end = rules.RoundStartTime > 0 ? rules.RoundStartTime : freezeStart+rules.FreezeTime;
+        float remaining = MathF.Max(0,end-now);
+        bool facing=remaining<=3 && studio.Allows("FreezeFace");
+        if (!pickedWarmupActors && now-freezeStart>=0.12f)
+            PickWarmupActors(now,MathF.Max(0,remaining-3));
+        if (facing && !freezeOpeningPrepared)
+        {
+            PrepareOpeningAssignments();
+            freezeOpeningPrepared=true;
+        }
+        foreach(var player in GameRoster.Players().Where(EligibleBot))
+        {
+            int slot=player.Slot;
+            if ((!facing && !warmupActors.ContainsKey(slot)) || freezeFailed.Contains(slot) ||
+                player.PlayerPawn.Value is not { Bot:{} bot } pawn || controller!.IsReplaying(slot) || controller.IsLocked(slot,LockKind.All)) continue;
+            if (states.TryGetValue(slot,out var state) && state.Pawn!=pawn.Handle)
+            {
+                Release(slot);
+                state=null;
+            }
+            if (state?.ViewToken is null or 0 && controller.IsLocked(slot,LockKind.Aim)) continue;
+            if (state==null)
+            {
+                state=new State {Pawn=pawn.Handle,View=ReadView(pawn),LastTick=Server.TickCount};
+                states.Add(slot,state);
+                TuneProfile(slot);
+            }
+            try { Warmup(slot,state,pawn,bot,now,remaining); }
+            catch(Exception ex)
+            {
+                Release(slot);
+                freezeFailed.Add(slot);
+                Logger.LogWarning(ex,"[Studio Freeze] Could not update slot {Slot} in this countdown",slot);
+            }
         }
     }
 
     private static float EaseFreeze(float t)
     {
-        t = Math.Clamp(t,0,1);
+        t=Math.Clamp(t,0,1);
         return t*t*(3-2*t);
     }
 
-    private static Aim LookAtFriend(int slot, CCSPlayerPawn pawn, Aim initial, float elapsed)
+    private static Aim FriendView(int slot, CCSPlayerPawn pawn, Aim initial)
     {
         if (pawn.AbsOrigin is not {} origin) return initial;
-        Vector3 at = Position(origin);
-        var angles = GameRoster.Players().Where(p => p.IsValid && p.Slot != slot && p.TeamNum == pawn.TeamNum &&
-            p.PawnIsAlive && p.PlayerPawn.Value?.AbsOrigin != null)
-            .Select(p => Position(p.PlayerPawn.Value!.AbsOrigin!) - at)
-            .Where(v => v.LengthSquared() is > 16*16 and < 650*650)
-            .Select(v => Aim.Wrap(Aim.Toward(v).Yaw-initial.Yaw))
-            .OrderBy(yaw => Math.Abs(yaw)).ToArray();
-        if (angles.Length == 0) return initial;
-        float first = angles.FirstOrDefault(yaw => Math.Abs(yaw)>12,angles[0]);
-        float second = angles.FirstOrDefault(yaw => Math.Abs(Aim.Wrap(yaw-first))>24,first);
-        float offset = first * EaseFreeze(elapsed / 0.36f) +
-            Aim.Wrap(second-first)*EaseFreeze((elapsed-0.8f)/0.48f) -
-            second*EaseFreeze((elapsed-1.85f)/0.55f);
-        return new(2f, Aim.Wrap(initial.Yaw+offset));
+        var eye=Position(origin)+Vector3.UnitZ*pawn.ViewOffset.Z;
+        var friend=GameRoster.Players().Where(p => p.Slot!=slot && p.TeamNum==pawn.TeamNum && p.PawnIsAlive && p.PlayerPawn.Value?.AbsOrigin!=null)
+            .Select(p=>(Player:p,Point:Position(p.PlayerPawn.Value!.AbsOrigin!)+Vector3.UnitZ*p.PlayerPawn.Value!.ViewOffset.Z))
+            .Where(p => Vector3.DistanceSquared(eye,p.Point) is > 32*32 and < 650*650)
+            .OrderBy(p=>p.Player.IsBot).ThenBy(p=>Vector3.DistanceSquared(eye,p.Point)).FirstOrDefault();
+        return friend.Player==null ? new(initial.Pitch,Aim.Wrap(initial.Yaw+35)) : Aim.Toward(friend.Point-eye);
     }
 
     private void ReadSettings()
@@ -141,77 +208,90 @@ public sealed partial class BotCrosshair
         }
     }
 
-    private void Warmup(int slot, State state, CCSPlayerPawn pawn, CCSBot bot, CCSWeaponBase weapon)
+    private void FinishFreezeGesture(int slot,State state,CCSPlayerPawn pawn,CCSBot bot,FreezeActor actor,float now)
     {
-        if (controller == null || pawn.IsDefusing) return;
-        float now = Server.CurrentTime;
-        if (roundOver || !frozen) return;
-        if (!warmupActors.TryGetValue(slot, out var act) || act.Pawn != pawn.EntityHandle.Raw ||
-            act.Habit == WarmupHabit.Idle || now < act.Start || now >= act.Start + FreezeGestureSeconds)
-        {
-            if (state.WarmupStep == 1)
-            {
-                StopView(slot, state, bot);
-                StopActions(slot, state);
-                state.WarmupStep = 2;
-            }
-            if (now >= act.Start && studio.Allows("FreezeKnife")) EquipKnife(slot, state, pawn, now);
-            return;
-        }
-        float elapsed = now - act.Start;
-        if (state.WarmupStep == 0)
-        {
-            state.ActionView = ReadView(pawn);
-            state.ActionYaw = Random.Shared.Next(34, 66) * (Random.Shared.Next(2) == 0 ? -1 : 1);
-            state.WarmupStep = 1;
-            state.SwitchesLeft = 4;
-            warmups++;
-            if (act.Habit == WarmupHabit.Sway) freezeSways++;
-            if (act.Habit == WarmupHabit.Look) freezeLooks++;
-            if (act.Habit == WarmupHabit.Crouch) freezeDucks++;
-            Logger.LogInformation("[Studio Freeze] {Bot} selected {Habit}", Utilities.GetPlayerFromSlot(slot)?.PlayerName, act.Habit);
-
-        }
-        if (act.Habit == WarmupHabit.Switch)
-        {
-            if (state.SwitchesLeft > 0 && now >= state.NextFidget)
-            {
-                if (state.SwitchesLeft % 2 == 0) Draw(slot, state, pawn, weapon, now);
-                else { state.NextKnife = now; EquipKnife(slot, state, pawn, now); }
-                state.NextFidget = now + 0.16f + Random.Shared.NextSingle() * 0.06f;
-                state.SwitchesLeft--;
-            }
-            return;
-        }
-        if (act.Habit == WarmupHabit.Inspect) EquipKnife(slot, state, pawn, now);
-        if (act.Habit == WarmupHabit.Inspect)
-        {
-            if (elapsed > 0.25f && state.InspectButton == 0)
-                state.InspectButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Inspect, 90);
-            return;
-        }
-        if (act.Habit == WarmupHabit.Crouch)
-        {
-            if (elapsed >= 0.13f && state.ActionButton == 0)
-                state.ActionButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 360);
-            return;
-        }
-        float sweep = MathF.Sin(elapsed / 1.4f * MathF.Tau);
-        state.View = act.Habit == WarmupHabit.Look ? LookAtFriend(slot,pawn,state.ActionView,elapsed) :
-            new(state.ActionView.Pitch + sweep * 2, Aim.Wrap(state.ActionView.Yaw + state.ActionYaw * sweep));
-        SetNativeView(bot,state.View);
-        ApplyView(slot, state);
-        if (state.ViewToken > 0)
-        {
-            PublishFreezeView(pawn,state.View);
-            Aim actual = ReadView(pawn);
-            freezeMeasured++;
-            if (previousFreezeView.TryGetValue(slot,out var before) && before.OffsetTo(actual).Length() > 0.2f)
-                freezeMotion++;
-            previousFreezeView[slot] = actual;
-        }
+        if (actor.Finished) return;
+        actor.Finished=true;
+        StopActions(slot,state);
+        StopView(slot,state,bot);
+        if (actor.Began && studio.Allows("FreezeKnife")) EquipKnife(slot,state,pawn,now);
     }
 
+    private void Warmup(int slot, State state, CCSPlayerPawn pawn, CCSBot bot, float now, float remaining)
+    {
+        bool hasActor=warmupActors.TryGetValue(slot,out var actor) && actor.Pawn==pawn.EntityHandle.Raw;
+        if (remaining<=3 && studio.Allows("FreezeFace"))
+        {
+            if (hasActor) FinishFreezeGesture(slot,state,pawn,bot,actor!,now);
+            if (!state.FreezeFacing)
+            {
+                state.FreezeGoal=OpeningLook(slot,pawn,bot);
+                if (!state.FreezeGoal.HasValue) return;
+                state.FreezeFacing=true;
+                state.View=ReadView(pawn);
+                state.Velocity=Vector2.Zero;
+                freezeFacings++;
+            }
+            state.View=state.View.Advance(state.FreezeGoal!.Value,Server.TickInterval,true,ref state.Velocity,165,850);
+            PublishFreezeView(slot,state,pawn,bot);
+            return;
+        }
+        if (!hasActor || actor!.Finished || now<actor.Start) return;
+        if (now>=actor.End)
+        {
+            FinishFreezeGesture(slot,state,pawn,bot,actor,now);
+            return;
+        }
+        if (!actor.Began)
+        {
+            actor.Began=true;
+            actor.Initial=ReadView(pawn);
+            actor.Friend=FriendView(slot,pawn,actor.Initial);
+            actor.Sweep=(25+Random.Shared.NextSingle()*28)*(Random.Shared.Next(2)==0 ? -1 : 1);
+            warmups++;
+            if (actor.Habit==WarmupHabit.Sway) freezeSways++;
+            if (actor.Habit==WarmupHabit.Look) freezeLooks++;
+            if (actor.Habit==WarmupHabit.Nod) freezeNods++;
+            if (actor.Habit==WarmupHabit.Crouch) freezeDucks++;
+            Logger.LogInformation("[Studio Freeze] {Bot} selected {Habit}",Utilities.GetPlayerFromSlot(slot)?.PlayerName,actor.Habit);
+        }
+        float t=Math.Clamp((now-actor.Start)/(actor.End-actor.Start),0,1);
+        if (actor.Habit==WarmupHabit.Switch)
+        {
+            if (actor.Switches>0 && now>=actor.NextSwitch && pawn.WeaponServices?.ActiveWeapon.Value is { IsValid:true } active)
+            {
+                if (actor.Switches%2==0) Draw(slot,state,pawn,new CCSWeaponBase(active.Handle),now);
+                else {state.NextKnife=now;EquipKnife(slot,state,pawn,now);}
+                actor.NextSwitch=now+0.22f+Random.Shared.NextSingle()*0.12f;
+                actor.Switches--;
+            }
+            return;
+        }
+        if (actor.Habit==WarmupHabit.Idle) { if(studio.Allows("FreezeKnife")) EquipKnife(slot,state,pawn,now);return; }
+        if (actor.Habit==WarmupHabit.Inspect)
+        {
+            EquipKnife(slot,state,pawn,now);
+            if (t>0.25f && !actor.Pressed)
+            { actor.Pressed=true;state.InspectButton=controller!.InjectUsercmd(slot,(ulong)PlayerButtons.Inspect,90); }
+            return;
+        }
+        if (actor.Habit==WarmupHabit.Crouch)
+        {
+            if (t>0.18f && !actor.Pressed)
+            { actor.Pressed=true;state.ActionButton=controller!.InjectUsercmd(slot,(ulong)PlayerButtons.Duck,360); }
+            return;
+        }
+        float wave=EaseFreeze(t/0.24f)-1.75f*EaseFreeze((t-0.32f)/0.33f)+0.75f*EaseFreeze((t-0.75f)/0.25f);
+        if (actor.Habit==WarmupHabit.Look)
+        {
+            var offset=actor.Initial.OffsetTo(actor.Friend);
+            float look=EaseFreeze(t/0.32f)-EaseFreeze((t-0.72f)/0.28f);
+            state.View=new(Math.Clamp(actor.Initial.Pitch+offset.X*look,-25,25),Aim.Wrap(actor.Initial.Yaw+offset.Y*look));
+        }
+        else if (actor.Habit==WarmupHabit.Nod) state.View=new(Math.Clamp(actor.Initial.Pitch+wave*12,-25,25),actor.Initial.Yaw);
+        else state.View=new(Math.Clamp(actor.Initial.Pitch+wave*3,-25,25),Aim.Wrap(actor.Initial.Yaw+actor.Sweep*wave));
+        PublishFreezeView(slot,state,pawn,bot);
+    }
     private void StartPeek(int slot, State state, CCSPlayerPawn pawn, Vector3 eye, Vector3 edge, Vector3 movement,
         float now, Func<Vector3, float> trace, bool deliberate = false)
     {
@@ -269,8 +349,9 @@ public sealed partial class BotCrosshair
             if (studio.Allows("DuckPeek") && grounded && state.JumpReportAt == 0 && elapsed > 0.12f && state.ActionButton == 0)
                 state.ActionButton = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 100);
             state.View = SmoothAim(state, state.ActionView, Server.TickInterval, true);
-            SetNativeView(bot, state.View);
-            return true;
+            if (DriveView(slot,state,bot)) return true;
+            StopActions(slot,state);
+            return false;
         }
         if (state.Action == Shoulder)
         {
@@ -283,8 +364,9 @@ public sealed partial class BotCrosshair
             float movementSide = now < midpoint ? state.PeekSide : -state.PeekSide;
             controller!.UpdateUsercmdMovement(slot, state.MoveToken, 0f, movementSide * Ratio("ShoulderSpeed"));
             state.View = SmoothAim(state, state.ActionView, Server.TickInterval, true);
-            SetNativeView(bot, state.View);
-            return true;
+            if (DriveView(slot,state,bot)) return true;
+            StopActions(slot,state);
+            return false;
         }
         return false;
     }

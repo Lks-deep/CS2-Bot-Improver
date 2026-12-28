@@ -24,12 +24,16 @@ public sealed partial class BotCrosshair
             run.FromSpawn ? "spawn" : "route", run.Run.Frames.Length-run.Index);
     }
 
-    private int routeStarts, routeTicks, routeJumps;
+    private int routeStarts, routeTicks, routeJumps, learnedViewMatches, learnedViewTicks;
+    private readonly Dictionary<int,(nint Pawn,float Until)> routeRetry = new();
     private sealed class RouteFollow(RecordedRoutes.Entry entry,Vector3 goal,float now)
     {
         public readonly RecordedRoutes.PathRun Run=entry.Run;
         public int Index=entry.Index;
         public readonly float TimeOrigin=now-entry.Run.Frames[entry.Index].Time;
+        public readonly float Began=now;
+        public Vector2 ViewOffset;
+        public float BlendSeconds;
         public Vector3 Goal = goal;
         public bool FromSpawn;
         public int LastWeapon;
@@ -61,7 +65,12 @@ public sealed partial class BotCrosshair
         if(s.Follow is not {} f) return;
         if(f.Move>0) controller!.CancelUsercmdMovement(slot,f.Move);
         if(f.Buttons>0) controller!.CancelUsercmdInjection(slot,f.Buttons);
-        if(s.ViewToken>0) {controller!.StopViewControl(slot,s.ViewToken);s.ViewToken=0;}
+        if (Utilities.GetPlayerFromSlot(slot)?.PlayerPawn.Value is { IsValid:true, Bot:{} bot } pawn && pawn.Handle==s.Pawn)
+        {
+            s.View=ReadView(pawn);
+            StopView(slot,s,bot);
+        }
+        else if(s.ViewToken>0) {controller!.StopViewControl(slot,s.ViewToken);s.ViewToken=0;}
         if (f.Applied > 0)
         {
             string name = learningBots.GetValueOrDefault(slot, $"BOT {slot}");
@@ -74,25 +83,59 @@ public sealed partial class BotCrosshair
         }
         learningBots.Remove(slot);
         s.Follow=null;
-        s.NextRoute=Server.CurrentTime+0.55f;
+        s.NextRoute=Server.CurrentTime+(reason=="录制结束" ? 0.5f : 1.35f);
+        routeRetry[slot]=(s.Pawn,s.NextRoute);
+    }
+
+    private bool TryLearnedSight(int slot,State s,CCSPlayerPawn pawn,CCSBot bot,Vector3 pos,Vector3 movement,
+        CCSWeaponBase weapon,float now,float dt)
+    {
+        if (!studio.ApplyHabits || !studio.Allows("Sight") || s.Action!=0 || movement.LengthSquared()<65*65 ||
+            bot.EyeAnglesUnderPathFinderControl || bot.IsOpeningDoor || bot.IsStuck || pawn.IsScoped) return false;
+        int gun=weapon.AttributeManager.Item.ItemDefinitionIndex;
+        float heading=Aim.Toward(movement).Yaw;
+        bool Matches(HabitRecording.Sight sample) => sample.Gun==gun &&
+            Vector3.DistanceSquared(pos,new(sample.X,sample.Y,sample.Z))<112*112 &&
+            MathF.Abs(sample.Z-pos.Z)<36 && MathF.Abs(Aim.Wrap(sample.Heading-heading))<30 &&
+            sample.Pitch is > -32 and < 30 && ReadView(pawn).OffsetTo(new(sample.Pitch,sample.Yaw)).Length()<55;
+        if (now>=s.NextHabitSample || s.HabitSight is { } old && !Matches(old))
+        {
+            s.NextHabitSample=now+0.30f;
+            var sample=HabitRecording.Match(sights,gun,pos,heading,ReadView(pawn));
+            // The raw route recordings also include knife runs. Reuse their
+            // actual gaze at this position, even if we cannot take over movement.
+            if (sample==null && routes.Match(pos,pos+Vector3.Normalize(movement)*450,gun,ReadView(pawn)) is { } route)
+            {
+                var f=route.Run.Frames[route.Index];
+                sample=new(gun,f.Pos.X,f.Pos.Y,f.Pos.Z,heading,f.View.Pitch,f.View.Yaw);
+            }
+            s.HabitSight=sample!=null && Matches(sample) ? sample : null;
+            if (s.HabitSight!=null) learnedViewMatches++;
+        }
+        if (s.HabitSight is not { } target || !Matches(target)) return false;
+        if (!AssistView(slot,s,pawn,bot,new(target.Pitch,target.Yaw),now,dt)) return false;
+        learnedViewTicks++;
+        return true;
     }
 
     private bool FollowRoute(int slot,State s,CCSPlayerPawn pawn,CCSBot bot,Vector3 pos,Vector3 goal,int gun,float now,float dt,RecordedRoutes.Entry? spawn=null)
     {
         if(s.Follow==null)
         {
-            if(!spawn.HasValue && now<s.NextRoute) return false;
+            if(!spawn.HasValue && (now<s.NextRoute || routeRetry.TryGetValue(slot,out var retry) && retry.Pawn==pawn.Handle && now<retry.Until)) return false;
             s.NextRoute=now+0.24f;
-            if((spawn ?? routes.Match(pos,goal,gun,ReadView(pawn))) is not {} entry) return false;
+            if((spawn ?? routes.Match(pos,goal,gun,ReadView(pawn),0.48f)) is not {} entry) return false;
             StopActions(slot,s);
             StopWalking(slot,s);
             StopOpeningRun(slot,s);
             StopTravelRun(slot,s);
             StopFollowingSteps(slot,s);
             UnlockKnife(slot,s);
-            s.View=spawn.HasValue ? spawn.Value.Run.Frames[spawn.Value.Index].View : ReadView(pawn);
+            s.View=ReadView(pawn);
             s.Velocity=Vector2.Zero;
             s.Follow=new(entry,goal,now) { FromSpawn=spawn.HasValue };
+            s.Follow.ViewOffset=entry.Run.Frames[entry.Index].View.OffsetTo(s.View);
+            s.Follow.BlendSeconds=Math.Clamp(s.Follow.ViewOffset.Length()/145f,0.12f,0.48f);
             routeStarts++;
             LogLearning(slot,s.Follow);
         }
@@ -135,12 +178,12 @@ public sealed partial class BotCrosshair
         var next=frames[f.Index+1];
         float fraction=Math.Clamp((t-k.Time)/(next.Time-k.Time),0,1);
         var view=new Aim(float.Lerp(k.View.Pitch,next.View.Pitch,fraction),Aim.Wrap(k.View.Yaw + Aim.Wrap(next.View.Yaw-k.View.Yaw)*fraction));
-        // Ease into a clip from the bot's current view. Once aligned, keep the recorded angle.
-        var delta=s.View.OffsetTo(view);
-        s.View=f.FromSpawn || delta.Length()<Math.Max(4,dt*500) ? view : s.View.Advance(view,dt,false,ref s.Velocity);
-        SetNativeView(bot,s.View);
-        ApplyView(slot,s);
-        if(s.ViewToken<=0) {LeaveRoute(slot,s);return false;}
+        // Remove the initial angular offset smoothly while preserving the recorded
+        // turn itself and its timing, including the original jump or corner check.
+        float blend=Math.Clamp((now-f.Began)/f.BlendSeconds,0,1);
+        float fade=1-blend*blend*(3-2*blend);
+        s.View=new(Math.Clamp(view.Pitch+f.ViewOffset.X*fade,-89,89),Aim.Wrap(view.Yaw+f.ViewOffset.Y*fade));
+        if(!DriveView(slot,s,bot)) {LeaveRoute(slot,s);return false;}
         float yaw=k.View.Yaw*MathF.PI/180;
         var ahead=new Vector2(MathF.Cos(yaw),MathF.Sin(yaw));
         var left=new Vector2(-ahead.Y,ahead.X);

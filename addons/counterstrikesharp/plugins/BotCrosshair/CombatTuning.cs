@@ -57,6 +57,13 @@ public sealed partial class BotCrosshair
 
     private Aim SmoothAim(State state, Aim goal, float dt, bool preAim)
     {
+        if (preAim)
+        {
+            if (state.PreAimGoal is { } previous && previous.OffsetTo(goal).Length() < 0.45f)
+                goal=previous;
+            state.PreAimGoal=goal;
+        }
+        else state.PreAimGoal=null;
         float speed = studio.Value(preAim ? "PreAimSpeed" : "AimSpeed");
         float acceleration = studio.Value("AimAcceleration") * (preAim ? 0.46f : 1f);
         return state.View.Advance(goal, dt, preAim, ref state.Velocity, speed, acceleration);
