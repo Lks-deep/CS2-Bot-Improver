@@ -294,7 +294,7 @@ public sealed partial class BotCrosshair
         }
         if (run.Observed == 0)
         {
-            if (run.Host != 0 && Utilities.GetPlayerFromSlot(0) is { } owner && owner.EntityHandle.Raw == run.Host)
+            if (mapReady && run.Host != 0 && Utilities.GetPlayerFromSlot(0) is { } owner && owner.EntityHandle.Raw == run.Host)
                 owner.PrintToChat("[Studio] " + reason);
             return;
         }
@@ -302,7 +302,7 @@ public sealed partial class BotCrosshair
             $"位置均方根误差 {Math.Sqrt(run.SumPositionSq/run.Observed):F1}，视角均方根误差 {Math.Sqrt(run.SumAngleSq/run.Observed):F1}°。";
         summary += $" 起跳 {run.Jumps} 次，落地 {run.Lands} 次，开火 {run.Shots} 发，地面状态偏差 {run.GroundMismatches} 帧，武器未就绪 {run.MissingWeaponFrames} 帧，最大位置偏差 {run.MaxPosition:F1}，最大视角偏差 {run.MaxAngle:F1}°。";
         Logger.LogInformation("[Studio] {Playback} {Summary}", run.Name, summary);
-        if (run.Host != 0 && Utilities.GetPlayerFromSlot(0) is { } host && host.EntityHandle.Raw == run.Host)
+        if (mapReady && run.Host != 0 && Utilities.GetPlayerFromSlot(0) is { } host && host.EntityHandle.Raw == run.Host)
             host.PrintToChat("[Studio] " + summary);
         string file = Path.Combine(HabitFolder, "reports", $"{run.Name}_{DateTime.UtcNow:yyyyMMdd_HHmmss_fffffff}.csv");
         try

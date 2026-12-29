@@ -201,7 +201,7 @@ public sealed partial class BotCrosshair
 
     private void CheckNativeDeparture(State state, CCSPlayerPawn pawn, CCSBot bot, Vector3 position, float now)
     {
-        if (!dust2 || pawn.TeamNum != 3 || state.DepartureDone || moveTo == null) return;
+        if (!dust2 || state.DepartureDone || moveTo == null) return;
         float elapsed = now - openingStarted;
         if (state.DepartureOrigin is not {} origin)
         {
@@ -223,7 +223,7 @@ public sealed partial class BotCrosshair
         bool hasGoal = float.IsFinite(goal.LengthSquared()) && goal.LengthSquared() > 1 &&
             Vector3.DistanceSquared(goal,origin) is > 130*130 and < 4200*4200;
         // Let the engine try its own destination first. If it has no usable
-        // goal or the same retry made no progress, just get this CT out of spawn.
+        // goal or the same retry made no progress, just get the bot out of spawn.
         if (hasGoal && !state.RetriedDeparture)
         {
             if (OrderMove(bot,goal)) nativeRetries++;
@@ -231,7 +231,7 @@ public sealed partial class BotCrosshair
             state.NextDeparture = now + 2f;
             return;
         }
-        if (OrderMove(bot,DustOpenings.CtExit(origin))) spawnExits++;
+        if (OrderMove(bot,DustOpenings.SpawnExit(pawn.TeamNum,origin))) spawnExits++;
         state.DepartureDone = true;
     }
 

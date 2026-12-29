@@ -119,6 +119,16 @@ internal static class Dust2
         return pitch is >= -28 and <= 28 && visible(target);
     }
 
+    public static bool ClearExit(Vector3 eye,Vector3 target,Func<Vector3,bool> visible)
+    {
+        if (!ClearHeadLine(eye,target,visible)) return false;
+        Vector3 forward = Vector3.Normalize(target-eye);
+        Vector3 beyond = target + forward*64f;
+        if (!visible(beyond)) return false;
+        Vector3 side = Vector3.Normalize(new Vector3(-forward.Y,forward.X,0))*14f;
+        return visible(beyond+side) || visible(beyond-side);
+    }
+
     public static Vector3? GuardWatch(bool a, bool alternate, Func<Vector3, bool> visible)
     {
         if (a) return SiteWatch(alternate, visible) ?? SiteWatch(!alternate, visible);

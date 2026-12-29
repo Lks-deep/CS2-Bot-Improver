@@ -26,7 +26,7 @@ public sealed partial class BotCrosshair
             run.FromSpawn ? "spawn" : "route", run.Run.Frames.Length-run.Index);
     }
 
-    private int routeStarts, routeTicks, routeJumps, learnedViewMatches, learnedViewTicks;
+    private int routeStarts, routeTicks, routeJumps, learnedViewMatches, learnedViewTicks, verifiedExitTicks;
     private readonly Dictionary<int,(nint Pawn,float Until)> routeRetry = new();
     private sealed class RouteFollow(RecordedRoutes.Entry entry,Vector3 goal,float now)
     {
@@ -70,7 +70,7 @@ public sealed partial class BotCrosshair
         if(f.Buttons>0) controller!.CancelUsercmdInjection(slot,f.Buttons);
         if(f.ReleasedButtons>0) controller!.CancelUsercmdSuppression(slot,f.ReleasedButtons);
         if(f.WeaponLock>0) controller!.ReleaseLock(slot,f.WeaponLock);
-        if (Utilities.GetPlayerFromSlot(slot)?.PlayerPawn.Value is { IsValid:true, Bot:{} bot } pawn && pawn.Handle==s.Pawn)
+        if (mapReady && Utilities.GetPlayerFromSlot(slot)?.PlayerPawn.Value is { IsValid:true, Bot:{} bot } pawn && pawn.Handle==s.Pawn)
         {
             s.View=ReadView(pawn);
             StopView(slot,s,bot);
@@ -86,28 +86,36 @@ public sealed partial class BotCrosshair
         }
         learningBots.Remove(slot);
         s.Follow=null;
-        s.NextRoute=Server.CurrentTime+(reason=="录制结束" ? 0.5f : 1.35f);
-        routeRetry[slot]=(s.Pawn,s.NextRoute);
+        if (mapReady)
+        {
+            s.NextRoute=Server.CurrentTime+(reason=="录制结束" ? 0.5f : 1.35f);
+            routeRetry[slot]=(s.Pawn,s.NextRoute);
+        }
     }
 
-    private bool TryLearnedSight(int slot,State s,CCSPlayerPawn pawn,CCSBot bot,Vector3 pos,Vector3 movement,
-        CCSWeaponBase weapon,float now,float dt)
+    private bool AimAtExit(int slot,State s,CCSPlayerPawn pawn,CCSBot bot,Vector3 pos,Vector3 movement,
+        Vector3 eye,Vector3 focus,CCSWeaponBase weapon,float now,float dt,Func<Vector3,bool> clearExit)
     {
-        if (!studio.ApplyHabits || !studio.Allows("Sight") || s.Action!=0 || movement.LengthSquared()<65*65 ||
-            bot.EyeAnglesUnderPathFinderControl || bot.IsOpeningDoor || bot.IsStuck || pawn.IsScoped) return false;
+        Aim goal=Aim.Toward(focus-eye);
+        bool useRecording=studio.ApplyHabits && studio.Allows("Sight") && s.Action==0 &&
+            movement.LengthSquared()>=65*65 && !pawn.IsScoped;
+        if (!useRecording)
+        {
+            if (!AssistView(slot,s,pawn,bot,goal,now,dt)) return false;
+            verifiedExitTicks++;
+            return true;
+        }
         int gun=weapon.AttributeManager.Item.ItemDefinitionIndex;
         float heading=Aim.Toward(movement).Yaw;
         bool Matches(HabitRecording.Sight sample) => sample.Gun==gun &&
-            Vector3.DistanceSquared(pos,new(sample.X,sample.Y,sample.Z))<112*112 &&
-            MathF.Abs(sample.Z-pos.Z)<36 && MathF.Abs(Aim.Wrap(sample.Heading-heading))<30 &&
-            sample.Pitch is > -32 and < 30 && ReadView(pawn).OffsetTo(new(sample.Pitch,sample.Yaw)).Length()<55;
+            Vector3.DistanceSquared(pos,new(sample.X,sample.Y,sample.Z))<80*80 &&
+            MathF.Abs(sample.Z-pos.Z)<18 && MathF.Abs(Aim.Wrap(sample.Heading-heading))<24 &&
+            goal.OffsetTo(new(sample.Pitch,sample.Yaw)).Length()<8f;
         if (now>=s.NextHabitSample || s.HabitSight is { } old && !Matches(old))
         {
             s.NextHabitSample=now+0.30f;
-            var sample=HabitRecording.Match(sights,gun,pos,heading,ReadView(pawn));
-            // The raw route recordings also include knife runs. Reuse their
-            // actual gaze at this position, even if we cannot take over movement.
-            if (sample==null && routes.Match(pos,pos+Vector3.Normalize(movement)*450,gun,ReadView(pawn)) is { } route)
+            var sample=HabitRecording.Match(sights.Where(Matches),gun,pos,heading,goal);
+            if (sample==null && routes.Match(pos,pos+Vector3.Normalize(movement)*450,gun,goal) is { } route)
             {
                 var f=route.Run.Frames[route.Index];
                 sample=new(gun,f.Pos.X,f.Pos.Y,f.Pos.Z,heading,f.View.Pitch,f.View.Yaw);
@@ -115,9 +123,20 @@ public sealed partial class BotCrosshair
             s.HabitSight=sample!=null && Matches(sample) ? sample : null;
             if (s.HabitSight!=null) learnedViewMatches++;
         }
-        if (s.HabitSight is not { } target || !Matches(target)) return false;
-        if (!AssistView(slot,s,pawn,bot,new(target.Pitch,target.Yaw),now,dt)) return false;
-        learnedViewTicks++;
+        bool recorded=false;
+        if (s.HabitSight is { } target && Matches(target))
+        {
+            float radians=MathF.PI/180f, pitch=target.Pitch*radians, yaw=target.Yaw*radians;
+            var direction=new Vector3(MathF.Cos(pitch)*MathF.Cos(yaw),MathF.Cos(pitch)*MathF.Sin(yaw),-MathF.Sin(pitch));
+            if (clearExit(eye+direction*Vector3.Distance(eye,focus)))
+            {
+                goal=new(target.Pitch,target.Yaw);
+                recorded=true;
+            }
+        }
+        if (!AssistView(slot,s,pawn,bot,goal,now,dt)) return false;
+        if (recorded) learnedViewTicks++;
+        verifiedExitTicks++;
         return true;
     }
 

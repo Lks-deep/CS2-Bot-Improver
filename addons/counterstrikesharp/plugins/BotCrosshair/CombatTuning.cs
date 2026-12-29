@@ -9,6 +9,7 @@ public sealed partial class BotCrosshair
 {
     private int nativeTuned, nativeRejected;
     private bool upstreamModesPending;
+    private bool CustomCombat => studio.Value("CombatSource") == 1;
 
     private static readonly string[] AimModes = ["mixed", "head", "body"];
     private static readonly string[] UtilityModes = ["off", "less", "normal", "more", "max"];
@@ -26,6 +27,7 @@ public sealed partial class BotCrosshair
 
     private void TuneProfile(int slot)
     {
+        if (!CustomCombat) return;
         var patch = new BotProfilePatch
         {
             Fields = BotProfileFields.Skill | BotProfileFields.ReactionTime | BotProfileFields.AttackDelay |

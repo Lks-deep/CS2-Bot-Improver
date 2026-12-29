@@ -31,7 +31,9 @@ internal static class DustOpenings
     internal static readonly Vector3 CtRamp = new(-904, 2184, -75);
     private static readonly Vector3 BDoors = new(-1390, 2290, 6);
 
-    internal static Vector3 CtExit(Vector3 spawn) => spawn.X < -260f ? CtRamp : LongCross;
+    internal static Vector3 SpawnExit(byte team, Vector3 spawn) => team == 3
+        ? spawn.X < 265f ? CtRamp : LongCross
+        : spawn.X < -920f ? new(-1850,-655,132) : new(-544,-768,114);
 
     private static readonly OpeningRoute TLong = new("抢 A 大", new(1504, 576, -75), LongDoors,
         new(905, 1033, 4), Call: "我先出 A 大，去争大坑。", Timeout: 20f);

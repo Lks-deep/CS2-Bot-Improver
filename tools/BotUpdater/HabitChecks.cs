@@ -79,6 +79,7 @@ internal static class HabitChecks
             var restored = StudioSettings.Load(config);
             Check(restored.Allows("Crouch") && !restored.Allows("Rotate"),"Restore only selected rule");
             Check(restored.Allows("Nod") && restored.Allows("FreezeFace"),"Existing rule settings include new countdown gestures and departure facing");
+            CheckCaptureLimits(folder);
             var ticks = new ReplayTick[24];
             var cmds = new ReplayCommandFrame[24];
             for (int i = 0; i < ticks.Length; i++)
@@ -113,6 +114,33 @@ internal static class HabitChecks
             CheckRoutes(folder);
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    private static void CheckCaptureLimits(string folder)
+    {
+        for (int i = 0; i < 50; i++)
+            File.WriteAllText(Path.Combine(folder,$"de_dust2_20261229_101010_{i:D7}.csv"),"header");
+        File.WriteAllText(Path.Combine(folder,"de_dust2_night_20261229_101010_0000000.csv"),"header");
+        File.WriteAllText(Path.Combine(folder,"de_dust2_20261229_101010_0000011.csv.tmp"),"pending");
+        Check(HabitRecording.CountRecordings(folder,"de_dust2") == 50 &&
+            HabitRecording.CountRecordings(folder,"de_dust2_night") == 1 &&
+            HabitRecording.AutomaticLimit == 48, "Recording limits count saved clips per exact map and retain the older library");
+
+        var ticks = new ReplayTick[36];
+        var commands = new ReplayCommandFrame[36];
+        for (int i = 0; i < ticks.Length; i++) ticks[i].Post.Yaw = i > 0 ? -179 : 179;
+        var clip = new RecordingClip(ticks, [], commands, []);
+        Check(!HabitRecording.HasUsefulInput(clip,1f/64,[new(0,"equip","weapon_ak47")]),
+            "Idle recording ignores an initial equip event and tiny turns across the yaw boundary");
+        ticks[16].Post.OriginX = 120;
+        Check(HabitRecording.HasUsefulInput(clip,1f/64,[]),"Useful capture keeps a route with real movement");
+        ticks[16].Post.OriginX = 0;
+        ticks[20].Post.Yaw = -151;
+        Check(HabitRecording.HasUsefulInput(clip,1f/64,[]),"Useful capture keeps purposeful stationary aim");
+        ticks[20].Post.Yaw = -179;
+        Check(HabitRecording.HasUsefulInput(clip,1f/64,[new(16,"weapon_fire","weapon_ak47")]) &&
+            !HabitRecording.HasUsefulInput(clip,1f/128,[new(16,"weapon_fire","weapon_ak47")]),
+            "Useful capture keeps combat and discards fragments under the minimum duration");
     }
 
     private static void CheckRoutes(string folder)

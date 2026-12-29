@@ -25,6 +25,7 @@ namespace BotStudio
         public const string Combat = "火力与瞄准", Tactics = "战术与身法", Native = "原版参数";
         public static readonly IReadOnlyList<TuningParameter> Parameters = Array.AsReadOnly(new[]
         {
+            new TuningParameter("CombatSource", Combat, "交火由谁控制", "", 0, 1, 0, 1, "原版交火使用基础模组的难度、反应和开枪。选择 Studio 自定义交火时，才使用 Studio 的火力、跟枪和原版参数覆盖。"),
             new TuningParameter("Firepower", Combat, "开枪有多频繁", "%", 0, 100, 46, 1, "调高：单点和半自动枪开枪间隔更短。调低：每枪之间多等一会儿。"),
             new TuningParameter("AimPrecision", Combat, "枪打得有多准", "%", 0, 100, 68, 1, "调高：见到敌人后准心更贴近目标。调低：会有更明显的瞄偏，容易打空。"),
             new TuningParameter("ReactionTime", Combat, "见人后反应要多久", "ms", 80, 650, 250, 5, "例如 0.25 秒就是四分之一秒。调高会让人机反应慢一点，调低会更快。"),
@@ -37,7 +38,7 @@ namespace BotStudio
             new TuningParameter("HeadAim", Combat, "见人时优先瞄头的概率", "%", 0, 100, 34, 1, "调高：更常先找敌人的头部。调低：更常瞄上胸。实际瞄点仍取决于哪里能看到。"),
             new TuningParameter("PreAimSpeed", Combat, "排点时准心移动有多快", "°/s", 35, 250, 112, 1, "从一个预瞄位置转到下一个位置的速度。调高转得更快；调低转得更慢、更顺。"),
             new TuningParameter("PreAimCone", Combat, "预瞄找点的角度范围", "°", 18, 75, 44, 1, "调高：可以寻找离当前准心更远的角度。调低：主要看眼前的路口，减少突然转头。"),
-            new TuningParameter("AimMode", Combat, "原版人机瞄身体哪里", "", 0, 2, 0, 1, "原版人机可用混合、优先头部或优先躯干。Studio 接敌瞄点由上面的瞄头概率决定。"),
+            new TuningParameter("AimMode", Combat, "原版人机瞄身体哪里", "", 0, 2, 0, 1, "原版人机可用混合、优先头部或优先躯干。Studio 自定义交火时用上面的瞄头概率。"),
             new TuningParameter("OpeningSource", Tactics, "开局路线由谁决定", "", 0, 2, 0, 1, "默认使用原作者的游戏寻路。选模仿玩家路线时，开启操作学习后，有匹配录制的出生点才会复刻走位，其余 BOT 走原作者路线。Studio 自定义分路用于沙二。"),
             new TuningParameter("FreezeSweepScale", Tactics, "准备期视角晃动幅度", "%", 25, 250, 100, 5, "100% 是上一版的幅度。可调到 150% 或更高，只影响自动扫视和点头。你自己的录制按原幅度复刻。"),
             new TuningParameter("Aggression", Tactics, "打得大胆还是保守", "%", 0, 100, 44, 1, "调高：更倾向快攻和争抢 A 大。调低：更倾向先控图、等信息再进攻；每回合还会考虑其他条件。"),
@@ -78,6 +79,7 @@ namespace BotStudio
 
         public static string Display(TuningParameter entry, int value)
         {
+            if (entry.Key == "CombatSource") return value == 1 ? "Studio 自定义交火" : "原版交火";
             if (entry.Max == 1) return value == 1 ? "开启" : "关闭";
             if (entry.Key == "SprayChance") return value + "% · 单点 " + (100 - value) + "%";
             if (entry.Key == "AimMode") return new[] { "混合", "头部", "躯干" }[entry.Clamp(value)];

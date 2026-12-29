@@ -4,7 +4,7 @@
 
 ## 使用
 
-关闭 CS2 和旧 Studio。本工作区打开 `outputs/CS2BotUpdater/CS2BotStudio-2.22.exe`，点击「更新 v2.22.0」，再点「启动机器人模式」。Studio 2.22 使用旁边的 `StudioGame` 独立游戏副本。原作者 Panel 从 Steam 游戏目录单独启动。
+关闭 CS2 和旧 Studio。本工作区打开 `outputs/CS2BotUpdater/CS2BotStudio-2.23.exe`，点击「更新 v2.23.0」，再点「启动机器人模式」。Studio 使用旁边的 `StudioGame` 独立游戏副本。原作者 Panel 从 Steam 游戏目录单独启动。
 
 从 ZIP 安装时，在 Steam 目录以外完整解压便携包。先按原项目说明在 Steam 安装基础模组。若旧 Studio 安装在 Steam 目录，先用旧 Studio 的「恢复原版」恢复那套插件，并保留原有学习录制。然后在新便携包目录打开 PowerShell，运行以下命令（把示例改成实际路径）。会完整复制一份游戏，预留约 75 GB。
 
@@ -13,6 +13,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Initialize-StudioGame.
 ```
 
 复制完成后，打开便携包里的 `CS2BotStudio.exe` 并更新。原有设置和录制如果仍在 Steam 的游戏目录内，会随文件复制到独立副本。升级时保留 `StudioGame` 和 `releases`。新 Studio 的「还原独立副本」只还原 StudioGame 中的基础插件。
+
+## v2.23.0 还原原版交火、确认出口后再预瞄
+
+- 「火力与瞄准」→「交火由谁控制」默认使用「原版交火」。游戏使用当前基础模组的难度、反应和开枪逻辑。「Studio 自定义交火」恢复使用保存的火力和瞄准参数。守点、拐角和沿途准星学习先确认能看到出口，走位中也会重新检查。原生寻路、过门、接敌时优先使用游戏视角。
+- 沙二两边都有出生点脱困检查。开局长时间留在原地时先重试游戏目的地，有需要再使用相应出生方向的出口。在控制台输入 `bot_crosshair` 可看 `spawn_repaths`、`spawn_exits` 和 `exit_aim_ticks`。
+- 自动学习录制每图达 48 段后暂停，以前的片段都保留。要录一段，在「操作学习与键位回放」点「复制单段录制指令」，粘贴 `css_habit once`。等正式倒计时结束，从出生位连贯走完一段路线并在收尾处输入 `css_habit off`。太短或基本无操作的片段会跳过。
+- 想让 BOT 接管走位时，启用「允许人机学习录制内容」，并在「战术与身法」选择「模仿玩家路线」。在相同地图和阵营换到下一回合，输入 `css_habit` 可核对同队出生位匹配人数和已执行帧数。保留「原作者路线」时，沿途准星学习仍可在已确认的可见出口微调准星。
 
 ## v2.22.0 独立安装和开局路线
 

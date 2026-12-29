@@ -41,7 +41,7 @@ namespace BotUpdater
             new Rule("Watch","视角","包点轮流架枪","沙二守点时，轮换观察能看到的入口。"),
             new Rule("Short","视角","A 小分段预瞄","在沙二 A 小移动时顺路检查近角、楼梯与出口。"),
             new Rule("Corner","视角","沿墙角预瞄","走路时沿前进方向看实际能看到的墙角开口，尽量把准星放在敌人头部高度。"),
-            new Rule("Engage","视角","遇敌瞄准与开火","看见敌人后按火力页设定的反应、瞄准速度和扫射方式开枪。删除后由原版人机自己决定。"),
+            new Rule("Engage","视角","遇敌瞄准与开火","火力页选了 Studio 自定义交火时，才用这里的瞄准、反应和扫射规则。"),
             new Rule("Recoil","视角","连射压枪","连射时根据游戏返回的后坐力调整准心，扫射概率在火力页。"),
             new Rule("Peek","身法","小身位试探","在安全的拐角短暂横拉再收回。大拉、蹲拉和二次探身依赖这条。"),
             new Rule("Wide","身法","大拉","试探时有概率拉出更远的身位。"),
@@ -65,9 +65,9 @@ namespace BotUpdater
             new Rule("UtilityCalls","交流","报敌方道具","听到敌方道具时提示区域，连续道具触发进攻提醒。"),
             new Rule("Intent","交流","汇报去向","有新动向时说明下一步的移动或守点意图。"),
             new Rule("Encourage","交流","输掉回合后鼓励","落败方选一名人机在队内鼓励队友。"),
-            new Rule("Spawn","模仿","出生位模仿","战术页选了 Studio 分路＋录制路线后，沙二同阵营、同出生位的人机会尝试复刻走位。"),
+            new Rule("Spawn","模仿","出生位模仿","战术页选了模仿玩家路线后，同地图、同阵营、同出生位的人机会尝试复刻走位。"),
             new Rule("Route","模仿","录制路段跟随","人机走到和录制相近的位置、方向，并持有相同武器时，尝试模仿你的走位、视角、蹲跳和静步。"),
-            new Rule("Sight","模仿","沿途准心摆放","经过你录制过的位置时，如果武器和行进方向相同，参考你当时的准星摆放。"),
+            new Rule("Sight","模仿","沿途准心摆放","武器、位置和行进方向匹配时，只参考仍然看得到同一个出口的录制准星。"),
             new Rule("GunHabit","模仿","接敌转向和急停","同类武器的录制够多时，参考你如何拉枪、急停或边走边开枪。")
         };
 
@@ -182,7 +182,7 @@ namespace BotUpdater
                 rule.Key=="Inspect" && !settings.Inspect ||
                 (rule.Group=="身法" && rule.Key!="Jump" && !settings.Peeks))
                 return "动作设置已关";
-            if ((rule.Key=="OpeningRun" || rule.Key=="Spawn") && !settings.Allows("Plans")) return "需恢复开局分路";
+            if (rule.Key=="OpeningRun" && !settings.Allows("Plans")) return "需恢复开局分路";
             if ((rule.Key=="Wide" || rule.Key=="DuckPeek" || rule.Key=="Repeat") && !settings.Allows("Peek")) return "需恢复小身位试探";
             if (rule.Key=="Clutch" && !settings.Allows("Walk")) return "需恢复放慢脚步";
             return "已保留";

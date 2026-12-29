@@ -490,19 +490,26 @@ public sealed partial class BotCrosshair
         state.RepeekStarted = false;
         state.ActionEnd = now + (state.Repeek ? 0.62f : wide ? 0.38f : 0.28f);
         state.PeekSide = sign;
-        state.ActionView = Aim.Toward(edge - eye);
+        state.ActionFocus = edge;
         state.NextAction = now + 6f + Random.Shared.NextSingle() * 2f;
         if (wide) widePeeks++;
         else feints++;
     }
 
-    private bool UpdateActions(int slot, State state, CCSBot bot, float now, bool danger, Route route, bool grounded)
+    private bool UpdateActions(int slot, State state, CCSBot bot, Vector3 eye, Func<Vector3,bool> clearExit,
+        float now, bool danger, Route route, bool grounded)
     {
         if (studio.Allows("Inspect") && studio.Inspect && state.InspectAt > 0 && now >= state.InspectAt)
         {
             state.InspectAt = 0;
             if (!danger && state.KnifeToken > 0 && controller!.BotActiveWeaponDef(slot) == 9001)
                 state.InspectButton = controller.InjectUsercmd(slot, (ulong)PlayerButtons.Inspect, 80);
+        }
+        if (state.Action is Peek or Shoulder && !clearExit(state.ActionFocus))
+        {
+            StopActions(slot,state);
+            StopView(slot,state,bot);
+            return false;
         }
         if (state.Action == Peek)
         {
@@ -521,7 +528,7 @@ public sealed partial class BotCrosshair
                 controller!.UpdateUsercmdMovement(slot, state.MoveToken, 0, -state.PeekSide * 0.43f);
             if (studio.Allows("DuckPeek") && grounded && state.JumpReportAt == 0 && elapsed > 0.12f && state.ActionButton == 0)
                 state.ActionButton = controller!.InjectUsercmd(slot, (ulong)PlayerButtons.Duck, 100);
-            state.View = SmoothAim(state, state.ActionView, Server.TickInterval, true);
+            state.View = SmoothAim(state, Aim.Toward(state.ActionFocus-eye), Server.TickInterval, true);
             if (DriveView(slot,state,bot)) return true;
             StopActions(slot,state);
             return false;
@@ -536,7 +543,7 @@ public sealed partial class BotCrosshair
             float midpoint = (state.ActionStart + state.ActionEnd) * 0.5f;
             float movementSide = now < midpoint ? state.PeekSide : -state.PeekSide;
             controller!.UpdateUsercmdMovement(slot, state.MoveToken, 0f, movementSide * Ratio("ShoulderSpeed"));
-            state.View = SmoothAim(state, state.ActionView, Server.TickInterval, true);
+            state.View = SmoothAim(state, Aim.Toward(state.ActionFocus-eye), Server.TickInterval, true);
             if (DriveView(slot,state,bot)) return true;
             StopActions(slot,state);
             return false;
@@ -598,7 +605,7 @@ public sealed partial class BotCrosshair
         state.WasGrounded = grounded;
         Vector3 position = Position(pawn.AbsOrigin!);
         var travel = new Vector2(position.X,position.Y) - state.HopOrigin;
-        if (state.HopBlock > 0 && (now >= state.HopBlockedUntil && travel.LengthSquared() > 95*95 || state.Follow != null))
+        if (state.HopBlock > 0 && (now >= state.HopBlockedUntil || travel.LengthSquared() > 95*95 || state.Follow != null))
         {
             controller!.CancelUsercmdSuppression(slot,state.HopBlock);
             state.HopBlock = 0;
@@ -612,12 +619,12 @@ public sealed partial class BotCrosshair
         if (state.HopBlock > 0) repeatedHopsBlocked++;
     }
 
-    private void StartShoulder(int slot, State state, Vector3 eye, Aim aim, float now, Func<Vector3, float> trace, WeaponHabit? habit)
+    private void StartShoulder(int slot, State state, Vector3 eye, Vector3 focus, float now, Func<Vector3, float> trace, WeaponHabit? habit)
     {
         if (!studio.Peeks || state.Action != 0 || state.MoveToken > 0 || now < state.NextAction) return;
         state.NextAction = now + 0.9f + Random.Shared.NextSingle() * 1.5f;
         if (Random.Shared.Next(100) >= studio.Value("ShoulderChance")) return;
-        float yaw = aim.Yaw * MathF.PI / 180f;
+        float yaw = Aim.Toward(focus-eye).Yaw * MathF.PI / 180f;
         var left = new Vector3(-MathF.Sin(yaw), MathF.Cos(yaw), 0);
         float leftClear = trace(eye + left * 66f);
         float rightClear = trace(eye - left * 66f);
@@ -629,7 +636,7 @@ public sealed partial class BotCrosshair
         state.ActionStart = now;
         float leg = habit is { Strafes: >= 4 } ? Math.Clamp(habit.StrafeSeconds, 0.1f, 0.26f) : 0.17f;
         state.ActionEnd = now + leg * 2;
-        state.ActionView = aim;
+        state.ActionFocus = focus;
         shoulderHolds++;
     }
 

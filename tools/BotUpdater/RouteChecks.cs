@@ -309,6 +309,15 @@ internal static class RouteChecks
             !Dust2.ClearHeadLine(new(0,0,64),new(500,0,64),_=>false) &&
             !Dust2.ClearHeadLine(new(0,0,64),new(30,0,64),_=>true) &&
             !Dust2.ClearHeadLine(new(0,0,64),new(100,0,350),_=>true),"Guard rejects walls, nearby objects and sky angles");
+        Expect(Dust2.ClearExit(new(0,0,64),new(500,0,64),_=>true) &&
+            !Dust2.ClearExit(new(0,0,64),new(500,0,64),p=>p.X<=500) &&
+            !Dust2.ClearExit(new(0,0,64),new(500,0,64),p=>MathF.Abs(p.Y)<4),
+            "Exit assistance rejects a wall immediately after the target and a sliver too narrow to peek through");
+        Expect(DustOpenings.SpawnExit(2,new(-1050,-800,115)).X<-1500 &&
+            DustOpenings.SpawnExit(2,new(-700,-800,115)).X>-600 &&
+            DustOpenings.SpawnExit(3,new(160,2360,-120)).X<0 &&
+            DustOpenings.SpawnExit(3,new(350,2350,-120)).X>900,
+            "Spawn recovery uses both sides of the starting area for both teams");
         var unrelated = Corners.Find(new(0, 0, 62), 0, p => p.Y / p.X < 0.85f ? 160f / p.X : 1f);
         Expect(!unrelated.HasValue, "Ignore unrelated side opening");
     }

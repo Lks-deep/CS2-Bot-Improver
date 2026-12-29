@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Numerics;
 using System.IO.Compression;
 using System.Text.Json;
 using BotControllerApi;
+using CounterStrikeSharp.API;
 
 namespace BotCrosshair;
 
@@ -31,11 +33,50 @@ internal sealed class WeaponHabit
 
 internal static class HabitRecording
 {
+    internal const int AutomaticLimit = 48;
     internal sealed record ActionEvent(int Tick, string Action, string Weapon);
     internal sealed record Point(float X, float Y, float Z);
     internal sealed record ClipInfo(int Version, string Map, string Session, int Round, int Team, DateTime StartedAt,
         int StartTick, float TickInterval, Point? Spawn, ActionEvent[] Events);
     internal sealed record Sight(int Gun, float X, float Y, float Z, float Heading, float Pitch, float Yaw);
+
+    internal static int CountRecordings(string folder, string map)
+    {
+        if (!Directory.Exists(folder)) return 0;
+        string prefix = map + "_";
+        return Directory.EnumerateFiles(folder, prefix + "*.csv").Count(path =>
+        {
+            string name = Path.GetFileNameWithoutExtension(path);
+            return name.StartsWith(prefix, StringComparison.Ordinal) &&
+                DateTime.TryParseExact(name.AsSpan(prefix.Length), "yyyyMMdd_HHmmss_fffffff",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+        });
+    }
+
+    internal static bool HasUsefulInput(RecordingClip clip, float interval, IReadOnlyList<ActionEvent> events)
+    {
+        if (clip.Ticks.Length < 2 || (clip.Ticks.Length-1)*interval < 0.45f ||
+            clip.Commands.Length != clip.Ticks.Length) return false;
+        if (events.Any(e => e.Action is "weapon_fire" or "grenade_thrown" or "reload")) return true;
+
+        const ulong actions = (ulong)(PlayerButtons.Attack | PlayerButtons.Attack2 | PlayerButtons.Jump |
+            PlayerButtons.Duck | PlayerButtons.Reload | PlayerButtons.Use | PlayerButtons.Inspect);
+        var first = clip.Ticks[0];
+        var view = new Aim(first.Post.Pitch,first.Post.Yaw);
+        var origin = new Vector3(first.Post.OriginX,first.Post.OriginY,first.Post.OriginZ);
+        ulong lastButtons = first.Post.Buttons;
+        foreach (var tick in clip.Ticks.AsSpan(1))
+        {
+            var current = tick.Post;
+            if (tick.WeaponDefIndex != first.WeaponDefIndex || (current.Buttons & ~lastButtons & actions) != 0 ||
+                view.OffsetTo(new(current.Pitch,current.Yaw)).LengthSquared() >= 12*12 ||
+                Vector3.DistanceSquared(origin,new(current.OriginX,current.OriginY,current.OriginZ)) >= 24*24)
+                return true;
+            lastButtons = current.Buttons;
+        }
+        return false;
+    }
+
     internal static List<Sight> LoadSights(string folder, string map)
     {
         string path = Path.Combine(folder, map + ".angles.json");
@@ -65,7 +106,8 @@ internal static class HabitRecording
         return File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<int, WeaponHabit>>(File.ReadAllText(path)) ?? new() : new();
     }
 
-    public static void Save(string folder, string map, string name, float interval, RecordingClip clip, List<(int Gun, float Speed)> shots, ClipInfo? info = null)
+    public static (Dictionary<int,WeaponHabit> Weapons, List<Sight> Sights) Save(string folder, string map, string name,
+        float interval, RecordingClip clip, List<(int Gun, float Speed)> shots, ClipInfo? info = null)
     {
         Directory.CreateDirectory(folder);
         var habits = LoadHabits(folder);
@@ -120,7 +162,9 @@ internal static class HabitRecording
             File.Move(stem + ".br.tmp", stem + ".br");
             File.Move(stem + ".csv.tmp", stem + ".csv");
             BotStudio.StudioSettings.SaveFile(Path.Combine(folder,"weapons.json"),JsonSerializer.Serialize(habits));
-            BotStudio.StudioSettings.SaveFile(Path.Combine(folder,map + ".angles.json"),JsonSerializer.Serialize(sights.TakeLast(2000)));
+            var recent = sights.TakeLast(2000).ToList();
+            BotStudio.StudioSettings.SaveFile(Path.Combine(folder,map + ".angles.json"),JsonSerializer.Serialize(recent));
+            return (habits, recent);
         }
         finally { File.Delete(stem + ".br.tmp"); File.Delete(stem + ".csv.tmp"); }
     }

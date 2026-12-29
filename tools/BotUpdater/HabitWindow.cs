@@ -45,7 +45,7 @@ namespace BotUpdater
             ForeColor = StudioTheme.Text;
             var stack = new StudioStack();
             Controls.Add(stack);
-            var settings = stack.AddSection("录制与学习", "录制走位和视角。准备动作单独录，只在下一回合的倒计时里模仿。", 144);
+            var settings = stack.AddSection("录制与学习", "自动录制每张地图最多保存 48 段。保留已有录制，也可以在游戏内单独录一段。", 144);
             var saved = StudioSettings.Load(settingsPath);
             record.Checked = saved.RecordHabits; apply.Checked = saved.ApplyHabits; freeze.Checked = saved.FreezeHabits;
             StudioTheme.Put(settings,record,18,68,220,30); StudioTheme.Put(settings,apply,249,68,231,30);
@@ -65,13 +65,14 @@ namespace BotUpdater
             apply.CheckedChanged += delegate { save.Text = "保存开关"; };
             freeze.CheckedChanged += delegate { save.Text = "保存开关"; };
             StudioTheme.Stretch(settings,w => save.Left = w - 130);
-            var library = stack.AddSection("录制片段", "", 145);
+            var library = stack.AddSection("录制片段", "", 184);
             StudioTheme.Put(library,libraryNotice,18,45,350,21);
             StudioTheme.Put(library,clips,18,66,320,30);
             var refresh = AddButton(library,"刷新片段",0,64,104,Reload);
             AddButton(library,"复制 BOT 复刻指令",18,102,176,CopyPlayback,true);
             AddButton(library,"复制学习状态指令",204,102,176,delegate { CopyCommand("css_habit"); });
             AddButton(library,"复制停止指令",390,102,136,StopCommand);
+            AddButton(library,"复制单段录制指令",18,140,176,delegate { CopyCommand("css_habit once"); });
             StudioTheme.Stretch(library,w => { refresh.Left = w-122; clips.Width = w-152; libraryNotice.Width = w-36; });
 
             var viewer = stack.AddSection("操作轨迹", "", 357);
@@ -95,7 +96,7 @@ namespace BotUpdater
                 if(timeline.Value == timeline.Maximum) timeline.Value=0;
                 initial=timeline.Value; clock.Restart(); timer.Start(); play.Text="暂停";
             };
-            stack.AddSection("在游戏中验证复刻", "学习状态指令在游戏控制台中查看实际模仿的人机、帧数和偏差。复刻指令在正式回合阵亡后使用。", 100);
+            stack.AddSection("在游戏中验证复刻", "自动复刻出生路线需要在「战术与身法」选择「模仿玩家路线」。用学习状态指令查看本回合匹配人数和实跑帧数。", 100);
             detail.AutoEllipsis = false;
             detail.TextAlign = ContentAlignment.TopLeft;
             StudioTheme.Put(viewer,detail,120,296,320,58);
@@ -143,8 +144,11 @@ namespace BotUpdater
                 Pause();
                 Clipboard.SetText(command);
                 libraryNotice.Text = "已复制指令，请粘贴到游戏控制台。";
-                detail.Text = (command=="css_habit" ? "已复制。对局中粘贴到控制台，查看正在模仿和最近开局结果。\n" :
-                    "已复制。正式回合阵亡后粘贴，看聊天里点名的 BOT。\n") + command;
+                string guidance = command=="css_habit" ? "对局中粘贴到控制台，查看匹配人数、实跑帧数和最近结果。" :
+                    command=="css_habit once" ? "粘贴到控制台后录当前或下一段存活的正式回合，录一段后停止。" :
+                    command=="css_habit_replay stop" ? "粘贴到控制台即可停止手动回放。" :
+                    "正式回合阵亡后粘贴，看聊天里点名的 BOT。";
+                detail.Text = guidance + "\n" + command;
             }
             catch (System.Runtime.InteropServices.ExternalException)
             {
