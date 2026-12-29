@@ -5,17 +5,17 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
-using Microsoft.Win32;
 using BotStudio;
 using Timer = System.Windows.Forms.Timer;
 
 [assembly: System.Reflection.AssemblyTitle("CS2 Bot Studio 2.0")]
 [assembly: System.Reflection.AssemblyProduct("CS2 Bot Studio")]
 [assembly: System.Reflection.AssemblyCompany("Lks-deep")]
-[assembly: System.Reflection.AssemblyVersion("2.21.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.21.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.22.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.22.0.0")]
 
 namespace BotUpdater
 {
@@ -43,9 +43,10 @@ namespace BotUpdater
         private readonly Label location = StudioTheme.Label("", 9);
         private readonly Button update = StudioTheme.Button("检查版本");
         private readonly Button launch = StudioTheme.Button("启动机器人模式", true);
-        private readonly Button restore = StudioTheme.Button("恢复原版");
+        private readonly Button restore = StudioTheme.Button("还原独立副本");
         private readonly Timer timer = new Timer { Interval = 2000 };
-        private string game, announced, selectedPage;
+        private readonly string game;
+        private string announced, selectedPage;
         private bool busy;
 
         [STAThread]
@@ -72,11 +73,6 @@ namespace BotUpdater
             return processes.Length > 0;
         }
 
-        private static string SteamRoot()
-        {
-            return (string)Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath", "");
-        }
-
         private StudioWindow()
         {
             Text = "CS2 Bot Studio 2.0";
@@ -88,9 +84,7 @@ namespace BotUpdater
             Font = StudioTheme.Type(10);
             BackColor = StudioTheme.Canvas;
             ForeColor = StudioTheme.Text;
-            string saved = Path.Combine(root, "game-path.txt");
-            game = File.Exists(saved) ? File.ReadAllText(saved).Trim() :
-                Path.Combine(SteamRoot() ?? "", @"steamapps\common\Counter-Strike Global Offensive\game\csgo");
+            game = Path.Combine(root, "StudioGame", "game", "csgo");
 
             var rail = new Panel { Dock = DockStyle.Left, Width = 224, BackColor = StudioTheme.Sidebar };
             var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(28, 20, 28, 22) };
@@ -196,10 +190,13 @@ namespace BotUpdater
             notes.TextAlign = ContentAlignment.TopLeft;
             StudioTheme.Put(details, notes, 21, 54, 466, 56);
             StudioTheme.Put(details, location, 21, 109, 466, 33);
-            var browse = StudioTheme.Button("更改游戏目录");
+            var browse = StudioTheme.Button("打开独立目录");
             StudioTheme.Put(details, browse, 21, 154, 136, 38);
             StudioTheme.Put(details, restore, 166, 154, 115, 38);
-            browse.Click += delegate { Browse(); };
+            browse.Click += delegate
+            {
+                if (Directory.Exists(game)) Process.Start("explorer.exe", "\"" + game + "\"");
+            };
             restore.Click += delegate { Change(true); };
 
             StudioTheme.Put(summary, StudioTheme.Label("当前设置", 13, true), 21, 16, 245, 36);
@@ -316,20 +313,18 @@ namespace BotUpdater
             }
         }
 
-        private Installer InstallerForGame() { return new Installer(root, game, Running); }
-
-        private void Browse()
+        private Installer InstallerForGame()
         {
-            using (var dialog = new FolderBrowserDialog { Description = @"选择 CS2 的 game\csgo 目录" })
+            string copy = Path.Combine(root, "StudioGame");
+            if (!File.Exists(Path.Combine(copy, "studio-game.ready")))
+                throw new IOException("请先按使用说明创建 Studio 独立游戏副本。");
+            for (var folder = new DirectoryInfo(game); folder.Exists; folder = folder.Parent)
             {
-                if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                game = dialog.SelectedPath;
-                File.WriteAllText(Path.Combine(root, "game-path.txt"), game);
-                foreach (var editor in editors.Values) editor.Dispose();
-                editors.Clear();
-                LoadTuning();
-                RefreshStatus();
+                if ((folder.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Studio 游戏目录不能通过链接指向其它安装。");
+                if (folder.Parent == null) break;
             }
+            return new Installer(root, game, Running, Path.Combine(copy, "installer"));
         }
 
         private void LoadTuning()
@@ -376,9 +371,9 @@ namespace BotUpdater
                 var current = installer.Installed();
                 bool hasUpdate = current == null || new Version(current.Version) < new Version(latest.Version);
                 bool canStart = !Running();
-                installed.Text = current == null ? "原版" : "v" + current.Version;
+                installed.Text = current == null ? "独立副本待安装" : "v" + current.Version;
                 available.Text = hasUpdate ? "可更新至 v" + latest.Version : "已是最新版本";
-                status.Text = canStart ? "离线人机模式" : "CS2 正在运行，退出后可更新和保存设置。";
+                status.Text = canStart ? "Studio 独立离线人机模式" : "CS2 正在运行，退出后可更新和保存设置。";
                 notes.Text = latest.Notes;
                 update.Text = hasUpdate ? "更新 v" + latest.Version : "已更新";
                 update.Enabled = hasUpdate && canStart;
@@ -409,7 +404,7 @@ namespace BotUpdater
             {
                 var installer = InstallerForGame();
                 if (rollback) installer.Restore(); else installer.Install();
-                MessageBox.Show(this, rollback ? "已恢复原版组件。" : "更新完成。");
+                MessageBox.Show(this, rollback ? "已还原独立副本的基础插件。" : "独立副本更新完成。");
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "操作未完成"); }
             finally { busy = false; RefreshStatus(); }
@@ -427,10 +422,20 @@ namespace BotUpdater
                 ProfilesWindow.WriteBind(game, value);
                 string config = Path.Combine(game, "backup", "WithBots", "gameinfo.gi");
                 if (!File.Exists(config)) throw new IOException("原版机器人模式文件缺失。请先完成原版安装。");
-                File.Copy(config, Path.Combine(game, "gameinfo.gi"), true);
-                string exe = Path.Combine(SteamRoot() ?? "", "steam.exe");
-                if (!File.Exists(exe)) throw new IOException("未找到 Steam.exe。");
-                Process.Start(new ProcessStartInfo(exe, "-applaunch 730 -insecure +exec botstudio.cfg") { UseShellExecute = true });
+                string exe = Path.GetFullPath(Path.Combine(game, "..", "bin", "win64", "cs2.exe"));
+                if (!File.Exists(exe)) throw new IOException("独立副本缺少 cs2.exe。");
+                string template = File.ReadAllText(config);
+                const string prefix = "(\\\"UserSettingsFileEx\\\"\\s+\\\")cs2_(\\\")";
+                if (!Regex.IsMatch(template, prefix)) throw new IOException("独立副本缺少 CS2 用户设置路径配置。");
+                StudioSettings.SaveFile(Path.Combine(game, "gameinfo.gi"), Regex.Replace(template, prefix, "${1}cs2_studio_${2}"));
+                var start = new ProcessStartInfo(exe, "-insecure -console +sv_lan 1 +exec botstudio.cfg")
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = Path.GetDirectoryName(exe)
+                };
+                start.EnvironmentVariables["SteamAppId"] = "730";
+                start.EnvironmentVariables["SteamGameId"] = "730";
+                Process.Start(start);
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "启动失败"); }
         }

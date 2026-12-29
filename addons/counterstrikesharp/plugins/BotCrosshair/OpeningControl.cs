@@ -46,9 +46,9 @@ public sealed partial class BotCrosshair
     private readonly Dictionary<byte, DustPlan> roundPlans = new();
     private readonly Dictionary<byte, DustPlan> priorPlans = new();
     private readonly Dictionary<byte, DustPlan> recentPlans = new();
-    private int openingRoutes, openingChats;
-    private bool StudioOpening => dust2 && studio.Value("OpeningSource") > 0 && studio.Allows("Plans");
-    private bool RecordedMovement => studio.Value("OpeningSource")==2 && studio.ApplyHabits && (!dust2 || StudioOpening);
+    private int openingRoutes, openingChats, nativeRetries, spawnExits;
+    private bool StudioOpening => dust2 && studio.Value("OpeningSource") == 1 && studio.Allows("Plans");
+    private bool RecordedMovement => studio.Value("OpeningSource") == 2 && studio.ApplyHabits;
     private bool NativeRollout(float now) => !StudioOpening && openingStarted > 0 &&
         now-openingStarted < 10f && !planted;
 
@@ -105,7 +105,6 @@ public sealed partial class BotCrosshair
         openingPending = false;
         if (Utilities.GetGameRules()?.WarmupPeriod == true) return;
         openingStarted = Server.CurrentTime;
-        if (!StudioOpening || moveTo == null) return;
         // Keep the same assignments that the bots faced during the countdown.
         // Only recalculate if a player joined, left, or received another spawn.
         var players = BotStudio.GameRoster.Players().Where(EligibleBot).ToArray();
@@ -113,22 +112,38 @@ public sealed partial class BotCrosshair
             !openings.TryGetValue(p.Slot, out var job) || job.Pawn != p.PlayerPawn.Value!.Handle ||
             Vector3.DistanceSquared(job.Spawn, Position(p.PlayerPawn.Value!.AbsOrigin!)) > 64 * 64))
             PrepareOpeningAssignments();
-        foreach (var team in openings.Values.GroupBy(job => job.Team))
+        if (StudioOpening)
         {
-            if (priorPlans.TryGetValue(team.Key, out var last)) recentPlans[team.Key] = last;
-            priorPlans[team.Key] = PlanFor(team.Key);
+            foreach (var team in openingPlans.Keys)
+            {
+                if (priorPlans.TryGetValue(team, out var last)) recentPlans[team] = last;
+                priorPlans[team] = PlanFor(team);
+            }
+            if (openings.Count > 0) announceAt = openingStarted + 0.55f;
         }
-        if (openings.Count > 0) announceAt = openingStarted + 0.55f;
         if (RecordedMovement && studio.Allows("Spawn") && Utilities.GetPlayerFromSlot(0) is { IsBot:false } host &&
             host.TeamNum is 2 or 3 && !openings.Values.Any(a => a.Team == host.TeamNum && a.Sample.HasValue))
-            host.PrintToChat($"[Studio] 本回合没有同出生位的可用开局录制（本图 {routes.OpeningCount} 段），继续原战术。");
+            host.PrintToChat($"[Studio] 本回合没有同出生位的可用开局录制（本图 {routes.OpeningCount} 段），使用原作者路线。");
     }
 
     private void PrepareOpeningAssignments()
     {
         openings.Clear();
         openingPlans.Clear();
-        if (!StudioOpening || moveTo == null || Utilities.GetGameRules()?.WarmupPeriod == true) return;
+        if (Utilities.GetGameRules()?.WarmupPeriod == true) return;
+        if (RecordedMovement && studio.Allows("Spawn"))
+        {
+            foreach (var player in BotStudio.GameRoster.Players().Where(EligibleBot))
+            {
+                var pawn = player.PlayerPawn.Value!;
+                Vector3 spawn = Position(pawn.AbsOrigin!);
+                if (routes.AtSpawn(player.TeamNum, spawn) is not {} sample) continue;
+                var route = new OpeningRoute("模仿玩家路线", sample.Run.Frames[^1].Pos);
+                openings.Add(player.Slot, new(route,pawn.Handle,player.TeamNum,spawn) { Sample = sample });
+            }
+            return;
+        }
+        if (!StudioOpening || moveTo == null) return;
         ChoosePlans();
 
         var teams = BotStudio.GameRoster.Players().Where(EligibleBot).GroupBy(p => p.TeamNum);
@@ -152,8 +167,6 @@ public sealed partial class BotCrosshair
             {
                 var pawn = players[entry.Key].PlayerPawn.Value!;
                 var job = new OpeningAssignment(entry.Value, pawn.Handle, team.Key, Position(pawn.AbsOrigin!));
-                if (RecordedMovement && studio.Allows("Spawn"))
-                    job.Sample = routes.AtSpawn(team.Key, job.Spawn);
                 openings.Add(entry.Key, job);
             }
             if (assigned.Count > 0)
@@ -184,6 +197,42 @@ public sealed partial class BotCrosshair
         delta.Z=0;
         return goal.LengthSquared()>1 && delta.LengthSquared()>120*120 && delta.LengthSquared()<3500*3500
             ? Aim.Toward(delta) : null;
+    }
+
+    private void CheckNativeDeparture(State state, CCSPlayerPawn pawn, CCSBot bot, Vector3 position, float now)
+    {
+        if (!dust2 || pawn.TeamNum != 3 || state.DepartureDone || moveTo == null) return;
+        float elapsed = now - openingStarted;
+        if (state.DepartureOrigin is not {} origin)
+        {
+            if (elapsed > 0.8f) { state.DepartureDone = true; return; }
+            state.DepartureOrigin = position;
+            return;
+        }
+        if (Vector3.DistanceSquared(position,origin) >= 95*95)
+        {
+            state.DepartureDone = true;
+            return;
+        }
+        if (elapsed < 2.2f || now < state.NextDeparture || bot.IsOpeningDoor || bot.IsEnemyVisible ||
+            bot.IsAttacking || bot.IsAimingAtEnemy || Recent(bot.AttackedTimestamp,now,2f) ||
+            pawn.GroundEntity?.IsValid != true ||
+            pawn.AbsVelocity.X * pawn.AbsVelocity.X + pawn.AbsVelocity.Y * pawn.AbsVelocity.Y > 30*30) return;
+
+        Vector3 goal = Position(bot.GoalPosition);
+        bool hasGoal = float.IsFinite(goal.LengthSquared()) && goal.LengthSquared() > 1 &&
+            Vector3.DistanceSquared(goal,origin) is > 130*130 and < 4200*4200;
+        // Let the engine try its own destination first. If it has no usable
+        // goal or the same retry made no progress, just get this CT out of spawn.
+        if (hasGoal && !state.RetriedDeparture)
+        {
+            if (OrderMove(bot,goal)) nativeRetries++;
+            state.RetriedDeparture = true;
+            state.NextDeparture = now + 2f;
+            return;
+        }
+        if (OrderMove(bot,DustOpenings.CtExit(origin))) spawnExits++;
+        state.DepartureDone = true;
     }
 
     private bool UpdateOpening(int slot, State state, CCSBot bot, Vector3 position, float now, bool danger, bool grounded)

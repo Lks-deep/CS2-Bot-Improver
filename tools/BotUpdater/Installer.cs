@@ -38,14 +38,16 @@ namespace BotUpdater
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
         private readonly string root;
         private readonly string game;
+        private readonly string work;
         private readonly Func<bool> running;
-        private string Backup { get { return Path.Combine(root, "backup"); } }
+        private string Backup { get { return Path.Combine(work, "backup"); } }
         private string InstalledPath { get { return Path.Combine(game, Marker); } }
 
-        public Installer(string appDirectory, string gameDirectory, Func<bool> isRunning)
+        public Installer(string appDirectory, string gameDirectory, Func<bool> isRunning, string workingDirectory = null)
         {
             root = appDirectory;
             game = gameDirectory;
+            work = workingDirectory ?? appDirectory;
             running = isRunning;
         }
 
@@ -169,7 +171,7 @@ namespace BotUpdater
 
         private void Apply(string source, Dictionary<string, string> files, string marker)
         {
-            string transaction = Path.Combine(root, "undo-" + Guid.NewGuid().ToString("N"));
+            string transaction = Path.Combine(work, "undo-" + Guid.NewGuid().ToString("N"));
             var changed = new List<string>();
             var paths = files.Keys.Concat(new[] { Marker }).ToArray();
             foreach (string relative in paths)

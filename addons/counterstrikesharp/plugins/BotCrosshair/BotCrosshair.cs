@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.21.0";
+    public override string ModuleVersion => "2.22.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -42,6 +42,9 @@ public sealed partial class BotCrosshair : BasePlugin
         public bool OpeningEnded;
         public bool OpeningWaiting;
         public bool OpeningQuiet;
+        public Vector3? DepartureOrigin;
+        public float NextDeparture;
+        public bool RetriedDeparture, DepartureDone;
         public long FollowRun;
         public long FireBlock, BrakeToken;
         public float MoveShotUntil, NextMoveShot;
@@ -331,7 +334,7 @@ public sealed partial class BotCrosshair : BasePlugin
             $"rotate_orders={rotationsOrdered} retake_orders={retakesOrdered} retake_arrivals={retakeArrivals} " +
             $"spawn_clips={routes.OpeningCount} spawn_starts={spawnStarts} spawn_ticks={spawnTicks} learned_runs={routes.Count} route_starts={routeStarts} route_ticks={routeTicks} route_jumps={routeJumps} learned_view_matches={learnedViewMatches} learned_view_ticks={learnedViewTicks} " +
             $"inventory_throws={inventoryThrows} intent_chats={intentChats} round_chats={roundChats} site_entries={entryOrders} postplant_orders={postPlantOrders} split_orders={splitOrders} " +
-            $"rollout_over_150={openings.Values.Count(a => a.PeakRunSpeed > 150)}/{openings.Count}");
+            $"rollout_over_150={openings.Values.Count(a => a.PeakRunSpeed > 150)}/{openings.Count} ct_repaths={nativeRetries} ct_spawn_exits={spawnExits}");
     }
 
     private void Clear(bool preserveOpenings = false)
@@ -457,10 +460,16 @@ public sealed partial class BotCrosshair : BasePlugin
         int tick = Server.TickCount;
         float dt = Math.Clamp((tick - state.LastTick) * Server.TickInterval, 0f, 0.032f);
         state.LastTick = tick;
-        if (NativeRollout(now)) return;
+        Vector3 pos = Position(origin);
+        bool nativeOpening = NativeRollout(now);
+        if (nativeOpening && state.Follow is not { FromSpawn: true } &&
+            (!openings.TryGetValue(slot,out var learnedOpening) || learnedOpening.Pawn != state.Pawn || !learnedOpening.Sample.HasValue))
+        {
+            CheckNativeDeparture(state,pawn,bot,pos,now);
+            return;
+        }
         if (state.Action == Spin && ContinueContactSpin(slot,state,pawn,bot,now)) return;
         if (AdvanceInventoryThrow(slot,state,pawn,bot,now,dt)) return;
-        Vector3 pos = Position(origin);
         Vector3 eye = pos + new Vector3(0, 0, pawn.ViewOffset.Z);
         Vector3 movement = Position(pawn.AbsVelocity);
         movement.Z = 0;
@@ -610,6 +619,11 @@ public sealed partial class BotCrosshair : BasePlugin
             if (now-openingStarted >= 0.38f) opening.Sample = null;
             LeaveRoute(slot,state, safe ? "录制结束或偏离" : "发现危险或战术任务改变");
             if (opening.Learned) EndOpening(slot,state,opening);
+            if (nativeOpening && !danger)
+            {
+                CheckNativeDeparture(state,pawn,bot,pos,now);
+                return;
+            }
         }
         bool sprint = UpdateOpening(slot, state, bot, pos, now, openingThreat, grounded);
         if (sprint && freshSpawn && openings.TryGetValue(slot, out var rollout))

@@ -4,14 +4,25 @@
 
 ## 使用
 
-完全退出 CS2 和旧 Studio。本工作区直接打开 `outputs/CS2BotUpdater/CS2BotStudio-2.21.exe`，点击「更新 v2.21.0」，再点「启动机器人模式」。从 ZIP 升级时，将整个便携包解压到原 Studio 目录，合并 releases 并保留原 backup，再打开包里的 CS2BotStudio.exe。2.10 安装时也会备份原有 BotState 插件。初次使用的朋友先按原项目说明安装基础模组，再完整解压便携包。
+关闭 CS2 和旧 Studio。本工作区打开 `outputs/CS2BotUpdater/CS2BotStudio-2.22.exe`，点击「更新 v2.22.0」，再点「启动机器人模式」。Studio 2.22 使用旁边的 `StudioGame` 独立游戏副本。原作者 Panel 从 Steam 游戏目录单独启动。
 
-在 Studio 选择游戏的 `game/csgo` 目录并点击更新。保留旁边的 `releases` 和 `backup` 目录。安装器使用本地版本清单，校验包和原版文件后再安装。完成设置后使用 Studio 的「启动机器人模式」。也可以用原版 Panel 启动后执行 `exec botstudio`。恢复原版前先退出游戏。
+从 ZIP 安装时，在 Steam 目录以外完整解压便携包。先按原项目说明在 Steam 安装基础模组。若旧 Studio 安装在 Steam 目录，先用旧 Studio 的「恢复原版」恢复那套插件，并保留原有学习录制。然后在新便携包目录打开 PowerShell，运行以下命令（把示例改成实际路径）。会完整复制一份游戏，预留约 75 GB。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Initialize-StudioGame.ps1 -SourceGame "D:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game"
+```
+
+复制完成后，打开便携包里的 `CS2BotStudio.exe` 并更新。原有设置和录制如果仍在 Steam 的游戏目录内，会随文件复制到独立副本。升级时保留 `StudioGame` 和 `releases`。新 Studio 的「还原独立副本」只还原 StudioGame 中的基础插件。
+
+## v2.22.0 独立安装和开局路线
+
+- 「战术与身法」→「开局路线由谁决定」可选「原作者路线」或「模仿玩家路线」。原作者使用 CS2 自带的地图导航，插件会协助卡住的 BOT 重新寻路；没有可单独导出的固定路线表。选择「模仿玩家路线」后，在「操作学习与键位回放」打开「允许人机学习录制内容」。有同地图、同阵营、同出生位录制的 BOT 才接管开局，其余走原作者路线。「Studio 自定义分路」仍可用于沙二。
+- 对于倒计时结束后持续留在沙二出生点的 CT，先让它重试游戏已有的目的地。目标不可用或重试仍未离开时，才补一个离开出生区的目的地。遭遇敌人或已经离开出生点时不触发。控制台 `bot_crosshair` 中的 `ct_repaths` 和 `ct_spawn_exits` 分别显示重试和备用出口次数。
 
 ## v2.21.0 调整准备期转头、切换开局路线和录制准备动作
 
 - 在「战术与身法」调「准备期视角晃动幅度」。100% 沿用上一版，也可以调到 150% 或 200%。这个数值只作用于自动扫视和点头。
-- 「沙二开局路线由谁决定」默认选「原作者路线」。沙二开局交给游戏导航和基础模组，并恢复卡住或长时间原地不动时重新找路。「Studio 分路」使用 Studio 安排；只有选「Studio 分路＋录制路线」且开启原来的学习开关，才会自动跟随玩家的移动录制。开局后期的回防仍由原有规则决定。
+- 沙二开局默认交给游戏导航和基础模组，并恢复卡住或长时间原地不动时重新找路。路线选项以 v2.22.0 说明为准。
 - 在「操作学习与键位回放」勾选「录制并复刻我的准备动作」并保存，确保「开局准备期小动作」开启。用 Studio 启动离线房，等到正式倒计时再转头、蹲起、切枪切刀。到最后三秒会保存有动作的片段。下一回合由同图同队一名 BOT 复刻，先匹配录制身位；出生位不同时按 BOT 的起始朝向复刻相同转头轨迹。需要对应武器在 BOT 背包内。
 - 输入 `css_habit` 查看准备动作保存和真实执行的帧数。文件保存在游戏目录 `addons/counterstrikesharp/data/BotCrosshair/habits/freeze`，和正式回合的路线录制分开。
 
