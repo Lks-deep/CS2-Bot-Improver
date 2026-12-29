@@ -19,7 +19,7 @@ public sealed partial class BotCrosshair
 
     private void ConfigureInventoryUtility()
     {
-        int mode = studio.Allows("LongUtility") ? studio.Value("UtilityMode") : 0;
+        int mode = activeUtilityMode;
         int chance = UtilityPurchaseChance(mode);
         // The original CFG disables grenade buying because its plugin creates projectiles.
         // Restore the engine's normal purchases in Studio, using its own money and ammo limits.
@@ -32,9 +32,9 @@ public sealed partial class BotCrosshair
 
     private void BuyMissingUtility(float now, CCSGameRules rules)
     {
-        if (!studio.Allows("LongUtility") || studio.Value("UtilityMode")==0 || rules.BuyTimeEnded ||
+        if (!studio.Allows("LongUtility") || activeUtilityMode==0 || rules.BuyTimeEnded ||
             FreezeRemaining(now,rules)>rules.FreezeTime-1.25f || FreezeRemaining(now,rules)<=0) return;
-        int chance=UtilityPurchaseChance(studio.Value("UtilityMode"));
+        int chance=UtilityPurchaseChance(activeUtilityMode);
         foreach (var bot in BotStudio.GameRoster.Players().Where(EligibleBot))
         {
             if (utilityBuyChecked.Contains(bot.Slot) || ecoLocks.ContainsKey(bot.Slot) ||
@@ -63,7 +63,7 @@ public sealed partial class BotCrosshair
 
     private bool QueueInventoryThrow(int slot, string kind, Vector3 origin, Vector3 velocity)
     {
-        if (!enabled || frozen || !mapReady || !studio.Allows("LongUtility") || studio.Value("UtilityMode") == 0 ||
+        if (!enabled || frozen || !mapReady || !studio.Allows("LongUtility") || activeUtilityMode == 0 ||
             openingStarted <= 0 || Server.CurrentTime-openingStarted < 0.7f ||
             controller == null || !states.TryGetValue(slot, out var s) ||
             s.FlashStart > 0 || s.Follow != null || !CanReceiveOrder(slot) ||

@@ -12,7 +12,7 @@ namespace BotUpdater
         private sealed class ParameterRow : StudioCard
         {
             private readonly TuningParameter entry;
-            private readonly Label heading, display, detail, defaults;
+            private readonly Label heading, display, detail;
             private readonly StudioSlider slider;
             private readonly NumericUpDown number;
             private readonly ComboBox choice;
@@ -21,41 +21,45 @@ namespace BotUpdater
             private bool updating;
             internal event EventHandler Changed;
 
-            internal ParameterRow(TuningParameter entry)
+            internal ParameterRow(TuningParameter entry, ToolTip help)
             {
                 this.entry = entry;
-                Height = 142;
-                Margin = new Padding(0, 0, 0, 10);
-                heading = StudioTheme.Label(entry.Label, 11, true);
-                StudioTheme.Put(this, heading, 18, 11, 340, 27);
-                display = StudioTheme.Label("", 11, true);
-                display.ForeColor = StudioTheme.Accent;
+                Height = 63;
+                Margin = new Padding(0, 0, 0, 4);
+                heading = StudioTheme.Label(entry.Label, 10, true);
+                StudioTheme.Put(this, heading, 12, 7, 340, 20);
+                display = StudioTheme.Label("", 9);
+                display.ForeColor = StudioTheme.Muted;
                 display.TextAlign = ContentAlignment.MiddleRight;
-                StudioTheme.Put(this, display, 0, 11, 205, 27);
-                detail = StudioTheme.Help(entry.Detail, 10);
-                StudioTheme.Put(this, detail, 18, 45, 480, 43);
+                StudioTheme.Put(this, display, 0, 36, 205, 20);
+                detail = StudioTheme.Help(entry.Detail, 9);
+                StudioTheme.Put(this, detail, 12, 29, 480, 34);
+                string label = StudioLocale.Display(entry.Label);
+                string description = StudioLocale.Display(entry.Detail);
                 scale = entry.Unit == "ms" ? 1000m : entry.Key == "AimFocusInitial" ? 100m : 1m;
-                if (entry.Max == 1 || entry.Key == "AimMode" || entry.Key == "UtilityMode" || entry.Key == "OpeningSource")
+                if (entry.Max == 1 || entry.Key == "OpeningSource")
                 {
-                    choice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = entry.Label };
+                    choice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = label, AccessibleDescription = description };
                     for (int i = entry.Min; i <= entry.Max; i++) choice.Items.Add(TuningCatalog.Display(entry, i));
-                    StudioTheme.Put(this, choice, 18, 89, entry.Key == "OpeningSource" ? 220 : 180, 30);
+                    StudioTheme.Put(this, choice, 0, 8, 200, 26);
+                    choice.DropDownHeight = choice.Items.Count * choice.ItemHeight + 4;
                     choice.SelectedIndexChanged += delegate { if (choice.SelectedIndex >= 0) Set(choice.SelectedIndex + entry.Min, true); };
+                    help.SetToolTip(choice, description);
                 }
                 else
                 {
-                    slider = new StudioSlider(entry.Min, entry.Max, entry.Step) { AccessibleName = entry.Label };
+                    slider = new StudioSlider(entry.Min, entry.Max, entry.Step) { AccessibleName = label, AccessibleDescription = description };
                     number = new NumericUpDown { Minimum = entry.Min / scale, Maximum = entry.Max / scale, Increment = entry.Step / scale,
                         DecimalPlaces = scale == 1000m ? 3 : scale == 100m ? 2 : 0,
-                        TextAlign = HorizontalAlignment.Center, AccessibleName = entry.Label + "，输入数值" };
-                    StudioTheme.Put(this, slider, 18, 89, 360, 27);
-                    StudioTheme.Put(this, number, 0, 89, 100, 27);
+                        TextAlign = HorizontalAlignment.Center, AccessibleName = label + StudioLocale.Display("，输入数值"), AccessibleDescription = description };
+                    StudioTheme.Put(this, slider, 0, 8, 160, 24);
+                    StudioTheme.Put(this, number, 0, 8, 80, 26);
                     slider.Changed += delegate { Set(slider.Value, true); };
                     number.ValueChanged += delegate { Set((int)(number.Value * scale), true); };
+                    help.SetToolTip(slider, description);
+                    help.SetToolTip(number, description);
                 }
-                defaults = StudioTheme.Help("默认 " + TuningCatalog.Display(entry, entry.Default), 9);
-                defaults.TextAlign = ContentAlignment.MiddleRight;
-                StudioTheme.Put(this, defaults, 0, 117, 225, 20);
+                help.SetToolTip(heading, description);
                 Set(entry.Default, false);
                 SizeChanged += delegate { ResizeFields(); };
                 ResizeFields();
@@ -63,15 +67,28 @@ namespace BotUpdater
 
             private void ResizeFields()
             {
-                display.Left = Math.Max(18, Width - 223);
-                heading.Width = Math.Max(1, display.Left - 26);
-                detail.Width = Math.Max(1, Width - 36);
-                defaults.Left = Math.Max(18, Width - 243);
+                const int inset = 12;
+                bool stacked = Width < 560;
+                int fieldWidth = Math.Max(1, Math.Min(258, stacked ? Width - 2 * inset : Width * 39 / 100));
+                int left = Math.Max(inset, Width - fieldWidth - inset);
+                int textWidth = Math.Max(1, (stacked ? Width : left) - 2 * inset);
+                int detailHeight = TextRenderer.MeasureText(detail.Text, detail.Font, new Size(textWidth, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 2;
+                int fieldTop = stacked ? detail.Top + detailHeight + 4 : 8;
+                heading.Width = textWidth;
+                detail.Size = new Size(textWidth, detailHeight);
+                display.SetBounds(left, fieldTop + 28, fieldWidth, 20);
                 if (number != null)
                 {
-                    number.Left = Math.Max(18, Width - 118);
-                    slider.Width = Math.Max(1, Width - 151);
+                    number.SetBounds(Width - inset - number.Width, fieldTop, number.Width, number.Height);
+                    slider.SetBounds(left, fieldTop, Math.Max(1, number.Left - left - 8), slider.Height);
                 }
+                else
+                {
+                    choice.SetBounds(left, fieldTop, fieldWidth, choice.Height);
+                }
+                int height = Math.Max(detail.Bottom, display.Bottom) + 7;
+                if (Height != height) Height = height;
             }
 
             internal int Value { get { return raw; } }
@@ -90,7 +107,10 @@ namespace BotUpdater
                         slider.Value = clamped;
                         number.Value = clamped / scale;
                     }
-                    display.Text = TuningCatalog.Display(entry, clamped);
+                    string defaultValue = TuningCatalog.Display(entry, entry.Default);
+                    if (entry.Key == "SprayChance") defaultValue = entry.Default + "%";
+                    display.Text = number == null ? "默认 " + defaultValue :
+                        TuningCatalog.Display(entry, clamped) + "  ｜  默认 " + defaultValue;
                 }
                 finally { updating = false; }
                 if (notify && Changed != null) Changed(this, EventArgs.Empty);
@@ -98,6 +118,7 @@ namespace BotUpdater
         }
 
         private readonly StudioStack list;
+        private readonly ToolTip help = new ToolTip();
         private readonly Dictionary<string, ParameterRow> rows = new Dictionary<string, ParameterRow>();
         private readonly Label status;
         private readonly Button save;
@@ -107,45 +128,60 @@ namespace BotUpdater
         {
             BackColor = StudioTheme.Canvas;
             Dock = DockStyle.Fill;
-            var bar = new StudioCard { Dock = DockStyle.Bottom, Height = 62 };
+            var bar = new StudioCard { Dock = DockStyle.Bottom, Height = 48 };
             status = StudioTheme.Label("参数随下次启动载入", 9);
             status.ForeColor = StudioTheme.Muted;
-            StudioTheme.Put(bar, status, 16, 12, 460, 36);
+            StudioTheme.Put(bar, status, 12, 6, 460, 36);
             save = StudioTheme.Button("保存参数", true);
-            StudioTheme.Put(bar, save, 0, 11, 122, 39);
+            StudioTheme.Put(bar, save, 0, 7, 116, 34);
             var reset = StudioTheme.Button("本页恢复默认");
-            StudioTheme.Put(bar, reset, 0, 11, 130, 39);
+            StudioTheme.Put(bar, reset, 0, 7, 126, 34);
             bar.Resize += delegate { save.Left = bar.Width - 136; reset.Left = save.Left - 142; status.Width = Math.Max(10, reset.Left - 32); };
             save.Click += delegate { if (SaveRequested != null) SaveRequested(this, EventArgs.Empty); };
             reset.Click += delegate
             {
-                foreach (var item in TuningCatalog.Parameters.Where(p => p.Group == group))
-                    rows[item.Key].Set(item.Default, false);
+                foreach (var item in TuningCatalog.ForPage(group)) rows[item.Key].Set(item.Default, false);
                 status.Text = "本页已恢复默认，点击保存应用";
             };
 
             list = new StudioStack();
-            foreach (var entry in TuningCatalog.Parameters.Where(p => p.Group == group))
+            foreach (var section in TuningCatalog.ForPage(group).GroupBy(item => item.Section))
             {
-                var row = new ParameterRow(entry);
-                row.Changed += delegate { status.Text = "参数已修改，点击保存应用"; };
-                list.Controls.Add(row);
-                rows.Add(entry.Key, row);
+                var header = new Panel { Height = 31, Margin = new Padding(0, 0, 0, 3) };
+                StudioTheme.Put(header, StudioTheme.Label(section.Key, 10, true), 1, 5, 210, 24);
+                string scope = TuningCatalog.Scope(section.Key);
+                if (scope.Length > 0)
+                {
+                    var note = StudioTheme.Label(scope, 9);
+                    note.ForeColor = StudioTheme.Muted;
+                    note.TextAlign = ContentAlignment.MiddleRight;
+                    StudioTheme.Put(header, note, 0, 5, 202, 24);
+                    StudioTheme.Stretch(header, width => note.Left = Math.Max(0, width - note.Width - 12));
+                }
+                list.Controls.Add(header);
+                foreach (var entry in section)
+                {
+                    var row = new ParameterRow(entry, help);
+                    row.Changed += delegate { status.Text = "参数已修改，点击保存应用"; };
+                    list.Controls.Add(row);
+                    rows.Add(entry.Key, row);
+                }
             }
             Controls.Add(list);
             Controls.Add(bar);
         }
 
-        private void SizeRows()
+        protected override void Dispose(bool disposing)
         {
-            list.Fit();
+            if (disposing) help.Dispose();
+            base.Dispose(disposing);
         }
 
         internal void Load(StudioSettings value)
         {
             foreach (var row in rows) row.Value.Set(value.Value(row.Key), false);
             status.Text = "参数随下次启动载入";
-            SizeRows();
+            list.Fit();
         }
 
         internal void ReadInto(StudioSettings value)

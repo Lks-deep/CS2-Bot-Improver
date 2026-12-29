@@ -1,6 +1,7 @@
 using BotControllerApi;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
+using CounterStrikeSharp.API.Modules.Commands;
 using CounterStrikeSharp.API;
 
 namespace BotCrosshair;
@@ -8,7 +9,8 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair
 {
     private int nativeTuned, nativeRejected;
-    private bool upstreamModesPending;
+    private bool aimModePending, utilityModePending;
+    private int activeUtilityMode;
     private bool CustomCombat => studio.Value("CombatSource") == 1;
 
     private static readonly string[] AimModes = ["mixed", "head", "body"];
@@ -19,11 +21,30 @@ public sealed partial class BotCrosshair
 
     private void ApplyUpstreamModes()
     {
-        if (!upstreamModesPending) return;
-        upstreamModesPending = false;
-        Server.ExecuteCommand($"bot_aim {AimModes[studio.Value("AimMode")]}");
-        Server.ExecuteCommand($"bot_nades {UtilityModes[studio.Allows("LongUtility") ? studio.Value("UtilityMode") : 0]}");
+        if (aimModePending)
+        {
+            aimModePending = false;
+            Server.ExecuteCommand($"bot_aim {AimModes[studio.Value("AimMode")]}");
+        }
+        if (utilityModePending)
+        {
+            utilityModePending = false;
+            activeUtilityMode = SavedUtilityMode;
+            Server.ExecuteCommand($"bot_nades {UtilityModes[activeUtilityMode]}");
+            ConfigureInventoryUtility();
+        }
+    }
+
+    private int SavedUtilityMode => studio.Allows("LongUtility") ? studio.Value("UtilityMode") : 0;
+
+    private HookResult OnUtilityCommand(CCSPlayerController? caller, CommandInfo info)
+    {
+        if (!mapReady || info.ArgCount < 2 || !studio.Allows("LongUtility")) return HookResult.Continue;
+        int mode = Array.IndexOf(UtilityModes, info.GetArg(1).ToLowerInvariant());
+        if (mode < 0 || mode == activeUtilityMode) return HookResult.Continue;
+        activeUtilityMode = mode;
         ConfigureInventoryUtility();
+        return HookResult.Continue;
     }
 
     private void TuneProfile(int slot)

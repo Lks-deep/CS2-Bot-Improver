@@ -49,6 +49,7 @@ namespace BotUpdater
 
         internal static void StyleInput(Control control)
         {
+            StudioLocale.Bind(control);
             if (control is ComboBox || control is TextBox || control is ListBox || control is NumericUpDown)
             {
                 control.BackColor = Control;
@@ -104,7 +105,7 @@ namespace BotUpdater
                 e.Graphics.FillRectangle(brush, e.Bounds);
             if (e.Index < 0) return;
             var area = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, Math.Max(1,e.Bounds.Width - 12), e.Bounds.Height);
-            TextRenderer.DrawText(e.Graphics, combo.GetItemText(combo.Items[e.Index]), combo.Font, area,
+            TextRenderer.DrawText(e.Graphics, StudioLocale.Display(combo.GetItemText(combo.Items[e.Index])), combo.Font, area,
                 combo.Enabled ? Text : Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
@@ -125,7 +126,7 @@ namespace BotUpdater
     }
 
     // All settings sections use the same single-column scrolling layout.
-    internal sealed class StudioStack : Panel
+    internal class StudioStack : Panel
     {
         private bool fitting;
         internal StudioStack()

@@ -7,13 +7,13 @@ namespace BotStudio
 {
     public sealed class TuningParameter
     {
-        public readonly string Key, Group, Label, Unit, Detail;
+        public readonly string Key, Group, Section, Label, Unit, Detail;
         public readonly int Min, Max, Default, Step;
 
-        public TuningParameter(string key, string group, string label, string unit, int min, int max,
+        public TuningParameter(string key, string group, string section, string label, string unit, int min, int max,
             int value, int step, string detail)
         {
-            Key = key; Group = group; Label = label; Unit = unit;
+            Key = key; Group = group; Section = section; Label = label; Unit = unit;
             Min = min; Max = max; Default = value; Step = step; Detail = detail;
         }
 
@@ -23,49 +23,53 @@ namespace BotStudio
     public static class TuningCatalog
     {
         public const string Combat = "火力与瞄准", Tactics = "战术与身法", Native = "原版参数";
+        private const string CombatMode = "交火模式", Shooting = "开枪节奏", Tracking = "看见敌人后的瞄准",
+            PreAim = "看见敌人前的瞄准", Opening = "开局路线", Plans = "沙二战术偏好", Movement = "走路与探身",
+            Countdown = "开局准备动作", Team = "报点与发刀", Presets = "对局预设",
+            Ability = "难度与准度", AttackView = "交火时的镜头", TravelView = "赶路时的镜头", Audio = "人机声音";
         public static readonly IReadOnlyList<TuningParameter> Parameters = Array.AsReadOnly(new[]
         {
-            new TuningParameter("CombatSource", Combat, "交火由谁控制", "", 0, 1, 0, 1, "原版交火使用基础模组的难度、反应和开枪。选择 Studio 自定义交火时，才使用 Studio 的火力、跟枪和原版参数覆盖。"),
-            new TuningParameter("Firepower", Combat, "开枪有多频繁", "%", 0, 100, 46, 1, "调高：单点和半自动枪开枪间隔更短。调低：每枪之间多等一会儿。"),
-            new TuningParameter("AimPrecision", Combat, "枪打得有多准", "%", 0, 100, 68, 1, "调高：见到敌人后准心更贴近目标。调低：会有更明显的瞄偏，容易打空。"),
-            new TuningParameter("ReactionTime", Combat, "见人后反应要多久", "ms", 80, 650, 250, 5, "例如 0.25 秒就是四分之一秒。调高会让人机反应慢一点，调低会更快。"),
-            new TuningParameter("AttackDelay", Combat, "瞄好后多久开枪", "ms", 0, 400, 90, 5, "准心对准敌人、可以开枪之后还要等几秒。调高会多等一会儿；调低更快扣扳机。"),
-            new TuningParameter("SprayChance", Combat, "见人时选择扫射的概率", "%", 0, 100, 65, 1, "自动枪每次接敌时选择一次。0% 总是单点；100% 持续扫射直到打空或失去目标。"),
-            new TuningParameter("BurstLength", Combat, "单点后等多久再开枪", "ms", 100, 1300, 330, 10, "打出一发后至少等这么久。调高让单点节奏更慢，调低让连续单点更快。"),
-            new TuningParameter("BurstRest", Combat, "单点后额外等待时间", "ms", 0, 900, 230, 10, "在上面的单点等待之外，再加一点时间。火力强度也参与计算；调高会打得更慢。"),
-            new TuningParameter("AimSpeed", Combat, "见人后转头有多快", "°/s", 90, 550, 245, 5, "调高：准心更快拉向敌人。调低：转头过程更明显，不容易像瞬间锁人。"),
-            new TuningParameter("AimAcceleration", Combat, "拉枪起步有多猛", "°/s²", 250, 4000, 1550, 25, "调高：从原本的角度快速加速转向。调低：起步和收尾更缓，视角变化更柔和。"),
-            new TuningParameter("HeadAim", Combat, "见人时优先瞄头的概率", "%", 0, 100, 34, 1, "调高：更常先找敌人的头部。调低：更常瞄上胸。实际瞄点仍取决于哪里能看到。"),
-            new TuningParameter("PreAimSpeed", Combat, "排点时准心移动有多快", "°/s", 35, 250, 112, 1, "从一个预瞄位置转到下一个位置的速度。调高转得更快；调低转得更慢、更顺。"),
-            new TuningParameter("PreAimCone", Combat, "预瞄找点的角度范围", "°", 18, 75, 44, 1, "调高：可以寻找离当前准心更远的角度。调低：主要看眼前的路口，减少突然转头。"),
-            new TuningParameter("AimMode", Combat, "原版人机瞄身体哪里", "", 0, 2, 0, 1, "原版人机可用混合、优先头部或优先躯干。Studio 自定义交火时用上面的瞄头概率。"),
-            new TuningParameter("OpeningSource", Tactics, "开局路线由谁决定", "", 0, 2, 0, 1, "默认使用原作者的游戏寻路。选模仿玩家路线时，开启操作学习后，有匹配录制的出生点才会复刻走位，其余 BOT 走原作者路线。Studio 自定义分路用于沙二。"),
-            new TuningParameter("FreezeSweepScale", Tactics, "准备期视角晃动幅度", "%", 25, 250, 100, 5, "100% 是上一版的幅度。可调到 150% 或更高，只影响自动扫视和点头。你自己的录制按原幅度复刻。"),
-            new TuningParameter("Aggression", Tactics, "打得大胆还是保守", "%", 0, 100, 44, 1, "调高：更倾向快攻和争抢 A 大。调低：更倾向先控图、等信息再进攻；每回合还会考虑其他条件。"),
-            new TuningParameter("Teamwork", Tactics, "有多愿意和队友配合", "%", 0, 100, 90, 1, "调高：原版人机更倾向和队友共同行动。调低：更容易按照自己的判断行动。"),
-            new TuningParameter("OpeningHold", Tactics, "保守打法先架多久", "ms", 600, 6000, 2800, 50, "保守战术到交汇口后等待多长时间。调高会留更多观察时间，调低会更早继续推进。"),
-            new TuningParameter("DelayedAttack", Tactics, "第二时间打 A 大要等多久", "ms", 700, 6500, 3000, 50, "先到 A 门外等一下再出门。调高等待更久；调低更早出门。"),
-            new TuningParameter("EcoBRush", Tactics, "没钱时集体冲 B 的倾向", "%", 0, 100, 65, 1, "匪方没钱起枪时，调高会更常选择集体快攻 B。其他战术、人数和上一回合也会影响选择。"),
-            new TuningParameter("ShoulderChance", Tactics, "架枪时左右晃动的概率", "%", 0, 100, 50, 1, "在适合的架枪位置，有多大机会按 A、D 横移一下再收回。0% 关闭，调高会更经常做。"),
-            new TuningParameter("ShoulderSpeed", Tactics, "左右探身用多大力", "%", 12, 60, 31, 1, "调高：横向移动更明显。调低：小幅探身。仍然会检查两边是否有空间。"),
-            new TuningParameter("SpinChance", Tactics, "持刀遇敌时旋转跳的概率", "%", 0, 100, 20, 1, "持刀赶路、迎面遇近敌且有枪可切时才可能触发。0% 关闭，调高时更常尝试。"),
-            new TuningParameter("QuietClutch", Tactics, "残局尽量安静走路", "", 0, 1, 1, 1, "开启：孤身摸点且时间充足时尽量静步。时间紧或有队友脚步等情况时会调整。"),
-            new TuningParameter("FriendlySteps", Tactics, "跟上队友的大脚步", "", 0, 1, 1, 1, "开启：附近队友已经大脚步跑动时，也尽量跟上，避免独自慢吞吞地静步。"),
-            new TuningParameter("UtilityMode", Tactics, "原版人机丢道具的频率", "", 0, 4, 2, 1, "选择关闭、较少、正常、较多或最高。越高越常使用原版道具投掷；关闭停用原版脚本投掷。"),
-            new TuningParameter("UtilityCalls", Tactics, "听到敌方道具后报点", "", 0, 1, 1, 1, "开启：附近有敌方道具动静时，队聊里提示位置；连续出现时提醒队友哪边可能要打。"),
-            new TuningParameter("AutoKnife", Tactics, "队友每回合主动发刀", "", 0, 1, 1, 1, "开启：符合条件的人机给其他存活队友各发一把自己的同款刀。关闭仍可使用按键请求功能。"),
-            new TuningParameter("Skill", Native, "人机整体水平", "%", 0, 100, 72, 1, "调高后，原版人机更擅长应付交火。想让对手好打些，可以先调低。"),
-            new TuningParameter("AimFocusInitial", Native, "刚看到人时瞄偏多少", "°×100", 0, 1200, 165, 5, "越大越容易第一枪打偏。数值直接用角度表示，例如 1.65 度。"),
-            new TuningParameter("AimFocusDecay", Native, "瞄偏后纠正有多快", "%", 0, 100, 27, 1, "调高后，原版人机跟着敌人移动时，准心更快回到目标附近。"),
-            new TuningParameter("AimFocusOffsetScale", Native, "跟枪时准心偏多少", "%", 0, 99, 12, 1, "越高，敌人横拉时准心越容易偏离身体。"),
-            new TuningParameter("AimFocusInterval", Native, "多久重新瞄一次", "ms", 0, 1000, 120, 5, "例如 0.12 秒调整一次。数值越小，敌人变向后越快调整准心。"),
-            new TuningParameter("LookAccelNormal", Native, "赶路时转头起步有多快", "°/s²", 200, 8000, 1550, 25, "调高后，跑动中转头更快加速。想让镜头慢慢转，就调低一点。"),
-            new TuningParameter("LookStiffNormal", Native, "赶路时转头有多坚决", "", 20, 800, 230, 5, "调高后，准心偏离想看的路口，会更用力转回去。"),
-            new TuningParameter("LookDampNormal", Native, "赶路时转头怎么刹车", "", 5, 180, 56, 1, "调高后，快转到路口时更容易停稳，转头也会慢一些。"),
-            new TuningParameter("LookAccelAtk", Native, "交火时转头起步有多快", "°/s²", 200, 10000, 2650, 25, "调高后，敌人突然从侧面出来，人机转头加速更快。"),
-            new TuningParameter("LookStiffAtk", Native, "交火时跟枪有多紧", "", 25, 1200, 330, 5, "调高后，敌人左右晃动时，人机更用力把准心拉回敌人身上。"),
-            new TuningParameter("LookDampAtk", Native, "交火时转头怎么刹车", "", 5, 180, 48, 1, "调高后，跟枪时更容易停住，减少准心甩过头的情况。"),
-            new TuningParameter("VoicePitch", Native, "无线电声音高低", "", 50, 180, 100, 1, "100 是原声。调高声音更尖，调低声音更沉。")
+            new TuningParameter("CombatSource", Combat, CombatMode, "交火时用哪套规则", "", 0, 1, 0, 1, "原版交火按游戏选的难度来开枪。选 Studio 自定义交火后，可以细调见人的反应、准度和射击习惯。"),
+            new TuningParameter("ReactionTime", Combat, Shooting, "看到敌人后多久开始瞄", "ms", 80, 650, 250, 5, "0.25 秒就是四分之一秒。调高会慢半拍才把准心转向敌人，调低会更快反应。"),
+            new TuningParameter("AttackDelay", Combat, Shooting, "瞄好以后多久扣扳机", "ms", 0, 400, 90, 5, "调高会在瞄准后再多等一会儿。调到 0 秒就取消这段额外等待。"),
+            new TuningParameter("SprayChance", Combat, Shooting, "一发一发点，还是按住一直打", "%", 0, 100, 65, 1, "适用于能按住连发的枪。0% 每次只打一发；100% 总是尝试按住连发；65% 约十次交火有六七次连发。"),
+            new TuningParameter("Firepower", Combat, Shooting, "一发接一发打得有多快", "%", 0, 100, 46, 1, "调高会缩短一枪到下一枪的间隔，主要影响只能一发一发打的枪，也会影响连发枪单点时的额外等待。"),
+            new TuningParameter("BurstLength", Combat, Shooting, "连发枪单点后的最短等待", "ms", 100, 1300, 330, 10, "连发枪选择只打一发时，至少等这么久才打下一发。数值越小，连续单点越快。"),
+            new TuningParameter("BurstRest", Combat, Shooting, "连发枪单点后再多等一点", "ms", 0, 900, 230, 10, "在最短等待之外再加一段停顿。射击速度也会影响这段停顿，调到 0 秒取消额外等待。"),
+            new TuningParameter("AimPrecision", Combat, Tracking, "瞄敌人时准心有多准", "%", 0, 100, 68, 1, "数值越低，准心越容易偏离目标。100% 去掉人为加入的瞄准偏差，实际命中仍看距离、后坐力和遮挡。"),
+            new TuningParameter("HeadAim", Combat, Tracking, "有多常优先瞄敌人的头", "%", 0, 100, 34, 1, "调高更常先瞄头，调低更常先瞄上胸。头被挡住时，人机可以改瞄能看到的位置。"),
+            new TuningParameter("AimSpeed", Combat, Tracking, "见人后转头有多快", "°/s", 90, 550, 245, 5, "数值越高，准心越快拉向敌人。用上足够的玩家录制时，人机可以采用录制中的转头速度。"),
+            new TuningParameter("AimAcceleration", Combat, PreAim, "准心转动时起步有多快", "°/s²", 250, 4000, 1550, 25, "调高会更快从慢速转向加到全速。调低让准心起步更缓。自定义交火时，见敌后的转头也受它影响。"),
+            new TuningParameter("PreAimSpeed", Combat, PreAim, "提前瞄路口时转头有多快", "°/s", 35, 250, 112, 1, "还没看见敌人时，准心在可能出人的路口之间转动。数值越高，换看的速度越快。"),
+            new TuningParameter("PreAimCone", Combat, PreAim, "提前找瞄点时能看多宽", "°", 18, 75, 44, 1, "调高可以把更偏向侧面的路口选作瞄点。调低时更常在当前视线附近找位置。"),
+            new TuningParameter("OpeningSource", Tactics, Opening, "开局按哪套路线走", "", 0, 2, 0, 1, "原作者路线由游戏寻路。Studio 自定义分路用于沙二。模仿玩家路线需启用学习，有匹配出生点录制的人机才会照着走。"),
+            new TuningParameter("Aggression", Tactics, Plans, "开局更爱抢点还是先观察", "%", 0, 100, 44, 1, "调高更喜欢快攻和抢 A 大，调低更喜欢先看路口、等消息再推进。人数和之前的打法也会影响这局怎么走。"),
+            new TuningParameter("EcoBRush", Tactics, Plans, "没钱买好枪时有多爱冲 B", "%", 0, 100, 65, 1, "进攻方钱少时，调高会更常全队快速打 B。具体这一局仍会参考人数和前几局的战术。"),
+            new TuningParameter("OpeningHold", Tactics, Plans, "先守住路口多久再走", "ms", 600, 6000, 2800, 50, "选到保守打法时，人机先瞄着路口看一会儿。调高会多等一会儿，调低会更早往前走。"),
+            new TuningParameter("DelayedAttack", Tactics, Plans, "晚一点打 A 大时先等多久", "ms", 700, 6500, 3000, 50, "选择晚点出 A 门时，队伍会先在门外等。调低让队伍早一点出门，调高会多等一会儿。"),
+            new TuningParameter("Teamwork", Tactics, Plans, "更愿意一起行动还是各走各的", "%", 0, 100, 90, 1, "调高会让游戏内置的人机更愿意跟队友行动。同时选中 Studio 自定义分路和自定义交火时生效。"),
+            new TuningParameter("QuietClutch", Tactics, Movement, "只剩自己时尽量轻声走", "", 0, 1, 1, 1, "只剩自己且来得及的时候，开启后会尝试慢走以减少脚步声。要赶时间或附近有危险时会调整。"),
+            new TuningParameter("FriendlySteps", Tactics, Movement, "附近队友跑起来时也跟着跑", "", 0, 1, 1, 1, "开启后，附近队友已经发出跑步声时，人机在合适的情况下会跟着跑。"),
+            new TuningParameter("ShoulderChance", Tactics, Movement, "瞄路口时有多常左右探一下", "%", 0, 100, 50, 1, "双侧有空间时，人机会横移一下看看路口再缩回来。0% 关掉这种小动作，调高更常做。"),
+            new TuningParameter("ShoulderSpeed", Tactics, Movement, "左右探一下时动得有多快", "%", 12, 60, 31, 1, "调低是轻轻横移，调高更快地往侧边走。没有移动空间时人机会停下。"),
+            new TuningParameter("SpinChance", Tactics, Movement, "拿刀撞见敌人时有多常跳着转身", "%", 0, 100, 20, 1, "人机拿刀赶路，近处突然见敌又有枪可切时才可能做。0% 关掉这种跳法，调高更常尝试。"),
+            new TuningParameter("FreezeSweepScale", Tactics, Countdown, "倒计时转头和点头的幅度", "%", 25, 250, 100, 5, "100% 是默认幅度，150% 是默认的一倍半。适用于部分自动准备动作。玩家录制会按录制时的幅度播放。"),
+            new TuningParameter("UtilityCalls", Tactics, Team, "听到敌人丢道具时在队聊提醒", "", 0, 1, 1, 1, "开启后会在队伍聊天里说出道具的大致位置。那边连续出现道具时，也会提醒队友敌人可能要打过来。"),
+            new TuningParameter("AutoKnife", Tactics, Team, "人机主动给队友发同款刀", "", 0, 1, 1, 1, "开启后，每回合符合条件的人机会给存活的队友发同款刀。外观页里的按键要刀可以单独开关。"),
+            new TuningParameter("Skill", Native, Ability, "人机的整体交火水平", "%", 0, 100, 72, 1, "调高会给游戏内置的人机配置更高的交火水平。难度变化也会随着武器和对局情况而不同。"),
+            new TuningParameter("AimFocusInitial", Native, Ability, "刚看到敌人时准心偏多少", "°×100", 0, 1200, 165, 5, "调高后，刚开始瞄时准心离敌人更远，第一枪更容易打偏。0 度表示没有这项额外偏差。"),
+            new TuningParameter("AimFocusDecay", Native, Ability, "瞄歪之后收回准心的速度", "%", 0, 100, 27, 1, "调高后，人机会更快把已偏开的准心拉回目标附近。"),
+            new TuningParameter("AimFocusOffsetScale", Native, Ability, "跟着移动的敌人瞄时偏多少", "%", 0, 99, 12, 1, "调高以后，敌人横向跑动时，人机的准心更容易偏离敌人。"),
+            new TuningParameter("AimFocusInterval", Native, Ability, "隔多久重新调整一次准心", "ms", 0, 1000, 120, 5, "例如 0.12 秒调整一次。隔得越短，目标改变方向后就越快重新瞄。"),
+            new TuningParameter("LookAccelAtk", Native, AttackView, "交火时转头起步有多快", "°/s²", 200, 10000, 2650, 25, "调高以后，敌人突然从侧面出现时，人机的视角能更快加速转过去。"),
+            new TuningParameter("LookStiffAtk", Native, AttackView, "交火时准心追着人有多紧", "", 25, 1200, 330, 5, "调高以后，敌人左右移动时，人机转动准心跟上去的力度更大。"),
+            new TuningParameter("LookDampAtk", Native, AttackView, "交火时快瞄到人了怎么减速", "", 5, 180, 48, 1, "调高以后，快瞄到目标时减速更明显，可以少一点转过头再往回拉。"),
+            new TuningParameter("LookAccelNormal", Native, TravelView, "赶路时转头起步有多快", "°/s²", 200, 8000, 1550, 25, "调高以后，人机由直视前方转向另一个方向时会更快加速。"),
+            new TuningParameter("LookStiffNormal", Native, TravelView, "赶路时要看某处的转向力度", "", 20, 800, 230, 5, "数值越高，当前视线和要看的位置差得越远时，人机越快用力转过去。"),
+            new TuningParameter("LookDampNormal", Native, TravelView, "赶路时快转到位置了怎么减速", "", 5, 180, 56, 1, "调高以后，视角快转到指定方向时减速更明显，能更稳地停下来。"),
+            new TuningParameter("VoicePitch", Native, Audio, "人机电台说话的音调", "", 50, 180, 100, 1, "100 是原声。调高声音更尖，调低声音更低沉。"),
+            new TuningParameter("AimMode", Combat, Presets, "原版人机更常瞄哪里", "", 0, 2, 0, 1, "可以偏向瞄头、偏向瞄胸口，或由原版人机混合选择。Studio 自定义交火可另调瞄头概率。"),
+            new TuningParameter("UtilityMode", Tactics, Presets, "人机有多常买和丢投掷物", "", 0, 4, 2, 1, "调高后，人机更常花自己的钱买闪光、烟雾和手雷，也更常找机会使用。每次投掷都会用掉背包里的一件。")
         });
 
         private static readonly Dictionary<string, TuningParameter> ByKey = Parameters.ToDictionary(value => value.Key);
@@ -75,6 +79,19 @@ namespace BotStudio
             var entry = ByKey[key];
             int value;
             return values != null && values.TryGetValue(key, out value) ? entry.Clamp(value) : entry.Default;
+        }
+
+        internal static IEnumerable<TuningParameter> ForPage(string group)
+        {
+            return Parameters.Where(item => item.Group == group && item.Section != Presets);
+        }
+
+        internal static string Scope(string section)
+        {
+            if (section == Shooting || section == Tracking || section == Ability || section == AttackView ||
+                section == TravelView || section == Audio) return "选 Studio 自定义交火后生效";
+            if (section == Plans) return "选 Studio 自定义分路后生效";
+            return "";
         }
 
         public static string Display(TuningParameter entry, int value)

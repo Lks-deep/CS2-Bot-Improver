@@ -4,7 +4,7 @@
 
 **Lks-deep's Windows bot customization project, based on ed0ard's CS2-Bot-Improver**
 
-The Studio extension adds configurable bot loadouts and pro-player profiles, crosshair share codes, teammate knife requests and human-like movement. The original project and its authors are credited below. See [Studio usage and build guide](tools/BotUpdater/README.md).
+The Studio extension adds configurable bot loadouts and pro-player profiles, crosshair share codes, teammate knife requests and human-like movement. Start with the [Studio download and installation guide in Chinese](docs/Studio-Quickstart.zh-CN.md), or see the [Studio usage and build guide](tools/BotUpdater/README.md).
 
 [![Latest release](https://img.shields.io/github/v/release/ed0ard/CS2-Bot-Improver?display_name=tag&sort=semver)](https://github.com/ed0ard/CS2-Bot-Improver/releases/latest)
 [![Release downloads](https://img.shields.io/github/downloads/ed0ard/CS2-Bot-Improver/total)](https://github.com/ed0ard/CS2-Bot-Improver/releases)

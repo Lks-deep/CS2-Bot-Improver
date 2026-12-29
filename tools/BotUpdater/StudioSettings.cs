@@ -50,6 +50,8 @@ namespace BotStudio
         public Dictionary<string, int> Tuning { get; set; }
         public bool KnifeDrop { get; set; }
         public string DropKey { get; set; }
+        public string ItemDropKey { get; set; }
+        public List<int> ItemDropKnives { get; set; }
         public List<string> RemovedRules { get; set; }
         public bool Allows(string rule) { return !RemovedRules.Contains(rule); }
         public bool Warmup { get; set; }
@@ -66,6 +68,8 @@ namespace BotStudio
             Tuning = new Dictionary<string, int>();
             RemovedRules = new List<string>();
             DropKey = "F7";
+            ItemDropKey = "F8";
+            ItemDropKnives = new List<int>();
             KnifeDrop = Warmup = Inspect = Peeks = SpinJump = RunWithKnife = true;
         }
 
@@ -109,6 +113,8 @@ namespace BotStudio
             value.Profiles = new Dictionary<string, Loadout>(value.Profiles, StringComparer.OrdinalIgnoreCase);
             if (value.RemovedRules == null) value.RemovedRules = new List<string>();
             if (value.Tuning == null) value.Tuning = new Dictionary<string, int>();
+            if (string.IsNullOrWhiteSpace(value.ItemDropKey)) value.ItemDropKey = "F8";
+            if (value.ItemDropKnives == null) value.ItemDropKnives = new List<int>();
             foreach (var profile in value.Profiles.Values) Validate(profile);
             Validate(value.Defaults);
             if (value.LocalPlayer == null) value.LocalPlayer = new Loadout();

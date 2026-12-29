@@ -116,7 +116,7 @@ public sealed partial class BotCrosshair
 
     private void TryBuyOpeningFlash(byte team, IEnumerable<CCSPlayerController> players)
     {
-        if (studio.Value("UtilityMode") <= 0 || (PlanFor(team) is not (DustPlan.Long or DustPlan.SplitA) &&
+        if (activeUtilityMode <= 0 || (PlanFor(team) is not (DustPlan.Long or DustPlan.SplitA) &&
             !(team == 2 && PlanFor(team) == DustPlan.Default)) || flashBuyDecided.Contains(team)) return;
         var bots = players.Where(EligibleBot).ToDictionary(p => p.Slot);
         var roles = DustOpenings.Assign(team, PlanFor(team), bots.Values.Select(bot =>

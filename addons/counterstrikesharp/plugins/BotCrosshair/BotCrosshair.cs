@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.24.0";
+    public override string ModuleVersion => "2.25.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -124,6 +124,7 @@ public sealed partial class BotCrosshair : BasePlugin
     private IBotControllerApi? controller;
     private bool enabled = true;
     private bool mapReady;
+    private bool matchRulesPending;
     private bool frozen;
     private float nextApiCheck;
     private int contacts, corners, walks, failures, knives, draws, rotations;
@@ -132,6 +133,7 @@ public sealed partial class BotCrosshair : BasePlugin
     public override void Load(bool hotReload)
     {
         AddCommand("bot_crosshair", "bot_crosshair [on|off|status]", Command);
+        AddCommandListener("bot_nades", OnUtilityCommand, HookMode.Post);
         RegisterListener<Listeners.OnTick>(Tick);
         RegisterListener<Listeners.OnEntitySpawned>(ApplyLineup);
         // CounterStrikeSharp loads plugins before the game has a map clock.
@@ -162,9 +164,12 @@ public sealed partial class BotCrosshair : BasePlugin
             roundKnifeAt=0;
             ResetEconomy();
             bool hadLearning = studio.ApplyHabits;
+            int oldAim = studio.Value("AimMode");
+            int oldUtility = SavedUtilityMode;
             ReadSettings();
             if (!hadLearning && studio.ApplyHabits) LoadRoutes();
-            upstreamModesPending = true;
+            aimModePending |= oldAim != studio.Value("AimMode");
+            utilityModePending |= oldUtility != SavedUtilityMode;
             winningTeam = 0;
             roundOver = false;
             roundPlans.Clear();
@@ -288,7 +293,8 @@ public sealed partial class BotCrosshair : BasePlugin
         roundKnifeAt=0;
         roundOver = false;
         ResetFreeze();
-        upstreamModesPending = true;
+        aimModePending = utilityModePending = true;
+        matchRulesPending = true;
         mapReady = true;
         frozen = false;
         nextApiCheck = 0;
@@ -388,7 +394,15 @@ public sealed partial class BotCrosshair : BasePlugin
 
     private void Tick()
     {
-        if (!mapReady || !enabled) return;
+        if (!mapReady) return;
+        if (matchRulesPending)
+        {
+            matchRulesPending = false;
+            if (File.Exists(Path.Combine(Server.GameDirectory, "cfg", "botstudio_rules.cfg")) ||
+                File.Exists(Path.Combine(Server.GameDirectory, "csgo", "cfg", "botstudio_rules.cfg")))
+                Server.ExecuteCommand("exec botstudio_rules.cfg");
+        }
+        if (!enabled) return;
         if (controller == null && Server.CurrentTime >= nextApiCheck) Connect();
         if (controller == null) return;
         ApplyUpstreamModes();

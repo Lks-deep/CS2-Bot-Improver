@@ -25,50 +25,50 @@ namespace BotUpdater
             new Rule("Nod","准备期","上下点头","倒计时时，随机选中少量人机做一次轻微的上下点头。"),
             new Rule("Crouch","准备期","蹲下再站起","准备期单独做一次短蹲，松键起身。"),
             new Rule("Switch","准备期","快速切枪切刀","尝试枪和刀往返切换两次，受当前武器限制。"),
-            new Rule("FreezeInspect","准备期","开局检视刀","拿刀后尝试按一次检视，需开启刀具检视。"),
+            new Rule("FreezeInspect","准备期","开局转一下刀看看","开局倒计时里，有些拿刀的人机会用检视键转动手里的刀。"),
             new Rule("FreezeKnife","准备期","空闲时拿刀","被选中做准备动作的人机，动作结束后切刀。切枪和检视也有自己的开关。"),
             new Rule("FreezeFace","准备期","最后三秒面向去处","倒计时只剩三秒时停止小动作，平滑转向本回合分配的首段路线，准备出发。"),
-            new Rule("FreezeRecording","准备期","复刻你的准备动作","在操作学习页开启准备动作录制后，由一名同队人机复刻你的视角、切刀切枪和蹲起。"),
+            new Rule("FreezeRecording","准备期","复刻你的准备动作","在操作学习页开启准备动作录制后，匹配到录制时由一名同队人机复刻你的视角、切换枪刀和蹲起。"),
             new Rule("OpeningRun","移动","开局跑动抢身位","沙二开局按分工跑向自己的位置。关闭沙二开局分路后，这条规则也不会触发。"),
             new Rule("Run","移动","安全路段跑动","远离危险点且没有交火信息时，主动取消静步赶路。"),
             new Rule("Knife","移动","安全路段切刀","赶路时尝试拿刀，接近交火位置或遇险时切回枪。"),
             new Rule("Inspect","移动","赶路检视","安全赶路切刀后，偶尔检视一次。"),
             new Rule("Steps","移动","跟上队友脚步","在安全路段跟随已暴露脚步的队友跑动，远距离回防也加速。"),
             new Rule("Walk","移动","放慢脚步进点","残局、隐蔽靠近或回防接近目标时，主动压低脚步。"),
-            new Rule("Clutch","移动","残局慢摸","最后一人时间充裕时放慢并检查入口，依赖放慢脚步进点。"),
+            new Rule("Clutch","移动","只剩一人时慢慢走","只剩自己且时间够时，慢走以减少脚步声，并逐个看可能出人的入口。"),
             new Rule("Spin","移动","持刀遇敌旋转跳","持刀跑动时第一次迎面遇到近敌，有枪可切才可能旋转跳并拔枪。概率在战术页调整。"),
             new Rule("Sound","视角","转向敌方声音","听到附近敌人开枪或走动时转向声源，有遮挡先看拐角。"),
-            new Rule("Watch","视角","包点轮流架枪","沙二守点时，轮换观察能看到的入口。"),
+            new Rule("Watch","视角","守点时轮流看不同入口","在沙二守炸弹安放区时，把准星轮流对向能看到的入口。"),
             new Rule("Short","视角","A 小分段预瞄","在沙二 A 小移动时顺路检查近角、楼梯与出口。"),
             new Rule("Corner","视角","沿墙角预瞄","走路时沿前进方向看实际能看到的墙角开口，尽量把准星放在敌人头部高度。"),
             new Rule("Engage","视角","遇敌瞄准与开火","火力页选了 Studio 自定义交火时，才用这里的瞄准、反应和扫射规则。"),
-            new Rule("Recoil","视角","连射压枪","连射时根据游戏返回的后坐力调整准心，扫射概率在火力页。"),
-            new Rule("Peek","身法","小身位试探","在安全的拐角短暂横拉再收回。大拉、蹲拉和二次探身依赖这条。"),
-            new Rule("Wide","身法","大拉","试探时有概率拉出更远的身位。"),
-            new Rule("DuckPeek","身法","蹲拉","探身过程中插入短蹲。"),
+            new Rule("Recoil","视角","连续开枪时稳住准心","选自定义交火后，连射时会调整准心，减轻枪口跳动带来的偏移。"),
+            new Rule("Peek","身法","从拐角露一点身子","在安全的拐角往侧面迈一点，看看有没有敌人再退回来。大步探出、蹲着探出和重复探身都用到这条。"),
+            new Rule("Wide","身法","探身时横着多走一点","从拐角探出观察时，可以往侧面多走一点，看到更远的位置。"),
+            new Rule("DuckPeek","身法","探身时蹲一下","从拐角探出观察的过程中短暂蹲一下，改变自己的高度。"),
             new Rule("Repeat","身法","二次探身","收回小身位后有概率再拉出一次。"),
             new Rule("Shoulder","身法","左右晃动架枪","守点时有空间就短距离横移，准心保持在入口。"),
             new Rule("Jump","身法","跳看侦察","沙二中路或暗道，只有站着看不到、跳起来能看到新角度时才尝试跳看，落地后根据情况报点。"),
             new Rule("Plans","战术","沙二开局分路","战术页选了 Studio 分路后才生效。按阵营、出生位和经济分工。"),
-            new Rule("LongUtility","战术","原版道具投掷","使用原版作者记录好的道具投掷位置和力度。删除后关闭原版脚本安排的投掷。"),
+            new Rule("LongUtility","战术","按原版记好的点位丢道具","按原作者记录的位置和力度投掷手雷、烟雾等，必须先有存货。关闭后，原版脚本不再安排投掷。"),
             new Rule("Support","战术","守点道具支援","沙二防守方发现进攻迹象后，安排附近队友给道具。"),
-            new Rule("Trade","战术","支援与补枪","沙二队友遇袭或阵亡时调附近有条件的队友支援。"),
+            new Rule("Trade","战术","帮遇袭的队友还击","沙二的队友被攻击或阵亡时，安排附近有条件的队友支援。"),
             new Rule("Rotate","战术","包点回防","沙二根据包点失守、进攻信息和下包位置调动防守队员。"),
             new Rule("Attack","战术","进点与守包","沙二匪方根据队友位置协同进点，下包后分配守包任务。"),
             new Rule("Split","战术","双人分守","沙二只剩两名警察且未下包时，队友守一边，另一人尝试补另一边。"),
-            new Rule("Eco","经济","商量省钱","经济不足时尝试统一省钱，并在队内提醒。"),
+            new Rule("Eco","经济","商量这回合先省钱","全队钱少时，提醒队友这回合少买装备，留钱给后面的回合。"),
             new Rule("Rifle","经济","给队友买枪","购买阶段有余钱的队友为缺枪的队友提供武器。"),
             new Rule("ShareKnife","经济","开局自动发刀","每回合尝试将人机的同款刀放到存活队友脚边。"),
-            new Rule("RequestKnife","经济","按键请求发刀","准心指向人机队友后，通过绑定键请求一把刀。"),
+            new Rule("RequestKnife","经济","按键向队友要刀","用准心对住附近的人机队友，再按指定键向他要一把同款刀。"),
             new Rule("PlanChat","交流","开局报分工","队内说明开局分路和正在执行的开局任务。"),
             new Rule("Report","交流","报人数与声音","根据目击和声音向队友报告位置、人数或声音方向。"),
             new Rule("UtilityCalls","交流","报敌方道具","听到敌方道具时提示区域，连续道具触发进攻提醒。"),
             new Rule("Intent","交流","汇报去向","有新动向时说明下一步的移动或守点意图。"),
             new Rule("Encourage","交流","输掉回合后鼓励","落败方选一名人机在队内鼓励队友。"),
             new Rule("Spawn","模仿","出生位模仿","战术页选了模仿玩家路线后，同地图、同阵营、同出生位的人机会尝试复刻走位。"),
-            new Rule("Route","模仿","录制路段跟随","人机走到和录制相近的位置、方向，并持有相同武器时，尝试模仿你的走位、视角、蹲跳和静步。"),
+            new Rule("Route","模仿","模仿录制中的一段走位","选择模仿玩家路线后，人机走到相近位置、朝向相近又拿着相同武器时，会尝试复刻你的移动、视角和按键。"),
             new Rule("Sight","模仿","沿途准心摆放","武器、位置和行进方向匹配时，只参考仍然看得到同一个出口的录制准星。"),
-            new Rule("GunHabit","模仿","接敌横移和蹲起","原版交火时，用同位置和枪械的录制复刻短段横移、蹲姿。Studio 自定义交火可参考录制的拉枪和急停习惯。")
+            new Rule("GunHabit","模仿","学你见人时怎么横移和下蹲","原版交火时，找到位置和武器都匹配的录制，会尝试短暂跟着录制左右移动和蹲起。自定义交火时还可参考转头、急停习惯。")
         };
 
         private readonly string path;
@@ -90,25 +90,25 @@ namespace BotUpdater
             Font = StudioTheme.Type(10);
             BackColor = StudioTheme.Canvas;
             ForeColor = StudioTheme.Text;
-            var filters = new StudioCard { Dock = DockStyle.Top, Height = 92 };
+            var filters = new StudioCard { Dock = DockStyle.Top, Height = 53 };
             var table = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 10, 0, 10), BackColor = StudioTheme.Canvas };
-            var explanation = new StudioCard { Dock = DockStyle.Bottom, Height = 167 };
+            var explanation = new StudioCard { Dock = DockStyle.Bottom, Height = 119 };
             Controls.Add(table);
             Controls.Add(explanation);
             Controls.Add(filters);
             freeze.Checked = settings.Warmup;
             freeze.Text = "开局准备期小动作";
-            StudioTheme.Put(filters,freeze,18,9,242,31);
+            StudioTheme.Put(filters,freeze,18,10,211,31);
             category.DropDownStyle = ComboBoxStyle.DropDownList;
             category.Items.Add("全部规则");
             foreach (var group in Rules.Select(r=>r.Group).Distinct()) category.Items.Add(group);
             category.SelectedIndex = 0;
-            StudioTheme.Put(filters, category,18,49,194,30);
-            StudioTheme.Put(filters,removed,225,46,158,32);
+            StudioTheme.Put(filters, category,218,12,149,30);
+            StudioTheme.Put(filters,removed,380,10,122,32);
             count.ForeColor = StudioTheme.Muted;
             count.TextAlign = ContentAlignment.MiddleRight;
-            StudioTheme.Put(filters,count,0,46,170,32);
-            StudioTheme.Stretch(filters, w => count.Left = w - 188);
+            StudioTheme.Put(filters,count,0,10,110,32);
+            StudioTheme.Stretch(filters, w => count.Left = w - 123);
             rows.View = View.Details;
             rows.FullRowSelect = true;
             rows.MultiSelect = false;
@@ -119,9 +119,9 @@ namespace BotUpdater
             rows.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             rows.Font = StudioTheme.Type(10);
             StudioTheme.UseDarkChrome(rows);
-            rows.Columns.Add("使用场景",110);
-            rows.Columns.Add("行为规则",320);
-            rows.Columns.Add("当前状态",210);
+            rows.Columns.Add(StudioLocale.Display("使用场景"),110);
+            rows.Columns.Add(StudioLocale.Display("行为规则"),320);
+            rows.Columns.Add(StudioLocale.Display("当前状态"),210);
             rows.Dock = DockStyle.Fill;
             rows.OwnerDraw = true;
             rows.DrawColumnHeader += delegate(object sender, DrawListViewColumnHeaderEventArgs e) {
@@ -134,8 +134,8 @@ namespace BotUpdater
             rows.DrawSubItem += delegate(object sender, DrawListViewSubItemEventArgs e) {
                 Color back = e.Item.Selected ? StudioTheme.Control : StudioTheme.Card;
                 using(var brush = new SolidBrush(back)) e.Graphics.FillRectangle(brush,e.Bounds);
-                Color ink = e.ColumnIndex == 2 ? (e.SubItem.Text == "已保留" ? StudioTheme.Accent : StudioTheme.Muted) : StudioTheme.Text;
-                TextRenderer.DrawText(e.Graphics,e.SubItem.Text,rows.Font,
+                Color ink = e.ColumnIndex == 2 ? (e.SubItem.Text == "可用" ? StudioTheme.Accent : StudioTheme.Muted) : StudioTheme.Text;
+                TextRenderer.DrawText(e.Graphics,StudioLocale.Display(e.SubItem.Text),rows.Font,
                     new Rectangle(e.Bounds.X+10,e.Bounds.Y,e.Bounds.Width-16,e.Bounds.Height),
                     ink,TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             };
@@ -145,21 +145,21 @@ namespace BotUpdater
                 rows.Columns[2].Width = Math.Min(220,Math.Max(140,w/3));
                 rows.Columns[1].Width = Math.Max(130,w-rows.Columns[0].Width-rows.Columns[2].Width-24);
             });
-            StudioTheme.Put(explanation,detailTitle,18,12,350,27);
+            StudioTheme.Put(explanation,detailTitle,18,7,350,26);
             detail.TextAlign = ContentAlignment.TopLeft;
             detail.AutoEllipsis = false;
-            StudioTheme.Put(explanation,detail,18,46,350,57);
-            StudioTheme.Put(explanation,notice,18,112,335,44);
+            StudioTheme.Put(explanation,detail,18,37,350,43);
+            StudioTheme.Put(explanation,notice,18,84,335,25);
             action.ForeColor = StudioTheme.Alert;
             category.SelectedIndexChanged += delegate { Reload(0); };
             removed.CheckedChanged += delegate { Reload(0); };
             rows.SelectedIndexChanged += delegate { Describe(); };
             action.Click += delegate { Change(false); };
             freeze.CheckedChanged += MasterChanged;
-            StudioTheme.Put(explanation,action,0,111,154,40);
+            StudioTheme.Put(explanation,action,0,77,132,34);
             StudioTheme.Stretch(explanation,w => {
                 detailTitle.Width = detail.Width = w-36;
-                action.Left = w-172; notice.Width = Math.Max(1,w-206);
+                action.Left = w-150; notice.Width = Math.Max(1,w-181);
             });
             Reload(0);
         }
@@ -168,24 +168,30 @@ namespace BotUpdater
         {
             if (removed.Checked) return "已删除";
             if (rule.Group == "准备期" && !settings.Warmup) return "准备期总开关已关";
+            if (rule.Key=="FreezeRecording" && !settings.FreezeHabits) return "需开启准备动作录制";
+            if ((rule.Key=="Engage" || rule.Key=="Recoil") && settings.Value("CombatSource")!=1) return "需选择自定义交火";
             if (rule.Key=="Recoil" && !settings.Allows("Engage")) return "需恢复遇敌瞄准";
             if (rule.Group == "模仿" && !settings.ApplyHabits) return "需开启人机学习";
+            if ((rule.Key=="Spawn" || rule.Key=="Route") && settings.Value("OpeningSource")!=2) return "需选择模仿玩家路线";
+            if ((rule.Key=="Plans" || rule.Key=="OpeningRun") && settings.Value("OpeningSource")!=1) return "需选择 Studio 自定义分路";
+            if ((rule.Key=="Support" || rule.Key=="LongUtility") && settings.Value("UtilityMode")==0) return "投掷物预设已关闭";
             if ((rule.Key=="ShareKnife" && settings.Value("AutoKnife")==0) ||
                 (rule.Key=="Spin" && settings.Value("SpinChance")==0) ||
                 (rule.Key=="Shoulder" && settings.Value("ShoulderChance")==0) ||
                 (rule.Key=="Clutch" && settings.Value("QuietClutch")==0) ||
-                (rule.Key=="UtilityCalls" && settings.Value("UtilityCalls")==0) ||
-                ((rule.Key=="Support" || rule.Key=="LongUtility") && settings.Value("UtilityMode")==0))
+                (rule.Key=="UtilityCalls" && settings.Value("UtilityCalls")==0))
                 return "战术参数已关";
+            if (rule.Key=="RequestKnife" && !settings.KnifeDrop) return "按键要刀设置已关";
             if (rule.Key=="Spin" && !settings.SpinJump || rule.Key=="Knife" && !settings.RunWithKnife ||
-                rule.Key=="RequestKnife" && !settings.KnifeDrop || rule.Key=="FreezeInspect" && !settings.Inspect ||
+                rule.Key=="FreezeInspect" && !settings.Inspect ||
                 rule.Key=="Inspect" && !settings.Inspect ||
                 (rule.Group=="身法" && rule.Key!="Jump" && !settings.Peeks))
                 return "动作设置已关";
             if (rule.Key=="OpeningRun" && !settings.Allows("Plans")) return "需恢复开局分路";
+            if (rule.Key=="Support" && !settings.Allows("LongUtility")) return "需恢复原版道具投掷";
             if ((rule.Key=="Wide" || rule.Key=="DuckPeek" || rule.Key=="Repeat") && !settings.Allows("Peek")) return "需恢复小身位试探";
             if (rule.Key=="Clutch" && !settings.Allows("Walk")) return "需恢复放慢脚步";
-            return "已保留";
+            return "可用";
         }
 
         private void Reload(int index)
@@ -194,7 +200,7 @@ namespace BotUpdater
             rows.Items.Clear();
             foreach (Rule r in Rules)
             {
-                if (settings.Allows(r.Key)==removed.Checked || category.SelectedIndex>0 && r.Group!=category.Text) continue;
+                if (settings.Allows(r.Key)==removed.Checked || category.SelectedIndex>0 && r.Group!=(string)category.SelectedItem) continue;
                 rows.Items.Add(new ListViewItem(new[]{r.Group,r.Name,StateOf(r)}) { Tag=r });
             }
             rows.EndUpdate();
@@ -216,7 +222,7 @@ namespace BotUpdater
             detailTitle.Text = action.Enabled ? ((Rule)rows.SelectedItems[0].Tag).Name : "规则说明";
             detail.Text=action.Enabled ? ((Rule)rows.SelectedItems[0].Tag).Detail :
                 (removed.Checked ? "这里没有已删除的规则。" : "本分类的规则已全部删除。");
-            if (notice.Text.Length==0) notice.Text="准备期每队错开安排两到三名人机。保存后下一回合生效。";
+            if (notice.Text.Length==0) notice.Text="删除或恢复后会自动保存，下一回合生效。";
         }
 
         internal void RefreshFromDisk()
@@ -246,7 +252,7 @@ namespace BotUpdater
                 {
                     if (rows.SelectedItems.Count==0) return;
                     var rule=(Rule)rows.SelectedItems[0].Tag;
-                    if (!removed.Checked && MessageBox.Show(this,rule.Detail+"\n\n删除「"+rule.Name+"」？可在已删除中恢复。","人机行为规则",
+                    if (!removed.Checked && StudioLocale.Message(this,rule.Detail+"\n\n删除「"+rule.Name+"」？可在已删除中恢复。","人机行为规则",
                         MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
                     if (removed.Checked) current.RemovedRules.RemoveAll(k=>k==rule.Key);
                     else if (current.Allows(rule.Key)) current.RemovedRules.Add(rule.Key);
@@ -265,7 +271,7 @@ namespace BotUpdater
                     freeze.Checked=settings.Warmup;
                     freeze.CheckedChanged += MasterChanged;
                 }
-                MessageBox.Show(this,ex.Message,"保存行为规则失败");
+                StudioLocale.Message(this,ex.Message,"保存行为规则失败");
             }
         }
     }
