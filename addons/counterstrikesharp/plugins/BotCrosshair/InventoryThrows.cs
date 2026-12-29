@@ -14,11 +14,58 @@ public sealed partial class BotCrosshair
 
     private sealed record Lineup(uint Pawn, string Projectile, Vector3 Origin, Vector3 Velocity, float Until);
     private readonly Dictionary<uint,Lineup> pendingLineups = new();
-    private int inventoryThrows, lineupThrows;
+    private readonly HashSet<int> utilityBuyChecked = new();
+    private int inventoryThrows, lineupThrows, lineupRequests, utilityPurchases;
+
+    private void ConfigureInventoryUtility()
+    {
+        int mode = studio.Allows("LongUtility") ? studio.Value("UtilityMode") : 0;
+        int chance = UtilityPurchaseChance(mode);
+        // The original CFG disables grenade buying because its plugin creates projectiles.
+        // Restore the engine's normal purchases in Studio, using its own money and ammo limits.
+        Server.ExecuteCommand($"bot_allow_grenades {(mode > 0 ? 1 : 0)}; sv_bot_buy_grenade_chance {chance}; " +
+            "sv_bot_buy_smoke_weight 4; sv_bot_buy_flash_weight 4; sv_bot_buy_hegrenade_weight 3; " +
+            "sv_bot_buy_molotov_weight 3; sv_bot_buy_decoy_weight 0");
+    }
+
+    private static int UtilityPurchaseChance(int mode) => mode switch { 1 => 45, 2 => 75, 3 => 90, 4 => 100, _ => 0 };
+
+    private void BuyMissingUtility(float now, CCSGameRules rules)
+    {
+        if (!studio.Allows("LongUtility") || studio.Value("UtilityMode")==0 || rules.BuyTimeEnded ||
+            FreezeRemaining(now,rules)>rules.FreezeTime-1.25f || FreezeRemaining(now,rules)<=0) return;
+        int chance=UtilityPurchaseChance(studio.Value("UtilityMode"));
+        foreach (var bot in BotStudio.GameRoster.Players().Where(EligibleBot))
+        {
+            if (utilityBuyChecked.Contains(bot.Slot) || ecoLocks.ContainsKey(bot.Slot) ||
+                bot.PlayerPawn.Value is not { InBuyZone:true, WeaponServices:{} inventory } pawn ||
+                bot.InGameMoneyServices is not {} wallet) continue;
+            utilityBuyChecked.Add(bot.Slot);
+            if (Random.Shared.Next(100)>=chance || inventory.MyWeapons.Any(h=>h.Value is {IsValid:true} item &&
+                    new CCSWeaponBase(item.Handle).VData?.GearSlot==gear_slot_t.GEAR_SLOT_GRENADES)) continue;
+
+            // Upstream buy presets can leave every bot without utility even
+            // with the engine's grenade chance enabled. Fill one empty slot
+            // while buying is legal and charge the bot's actual account.
+            (string Name,int Price) item = ((bot.Slot+rules.TotalRoundsPlayed)%4) switch
+            {
+                0 => ("weapon_smokegrenade",300),
+                1 => ("weapon_flashbang",200),
+                2 => ("weapon_hegrenade",300),
+                _ => bot.TeamNum==3 ? ("weapon_incgrenade",500) : ("weapon_molotov",400)
+            };
+            if (wallet.Account<item.Price) item=("weapon_flashbang",200);
+            if (wallet.Account<item.Price || bot.GiveNamedItem<CCSWeaponBase>(item.Name) is not {IsValid:true}) continue;
+            Charge(bot,item.Price);
+            utilityPurchases++;
+        }
+    }
 
     private bool QueueInventoryThrow(int slot, string kind, Vector3 origin, Vector3 velocity)
     {
-        if (!enabled || frozen || !mapReady || NativeRollout(Server.CurrentTime) || controller == null || !states.TryGetValue(slot, out var s) ||
+        if (!enabled || frozen || !mapReady || !studio.Allows("LongUtility") || studio.Value("UtilityMode") == 0 ||
+            openingStarted <= 0 || Server.CurrentTime-openingStarted < 0.7f ||
+            controller == null || !states.TryGetValue(slot, out var s) ||
             s.FlashStart > 0 || s.Follow != null || !CanReceiveOrder(slot) ||
             Utilities.GetPlayerFromSlot(slot) is not { } player || !EligibleBot(player) ||
             player.PlayerPawn.Value is not { IsDefusing: false, WeaponServices: { } inventory, AbsOrigin: { } feet } pawn ||
@@ -29,7 +76,7 @@ public sealed partial class BotCrosshair
         (int def, string projectile) = kind switch {
             "flash" => (43,"flashbang_projectile"), "he" => (44,"hegrenade_projectile"),
             "smoke" => (45,"smokegrenade_projectile"),
-            "molotov" or "incgrenade" => (player.TeamNum == 3 ? 48 : 46,"molotov_projectile"),
+            "molotov" or "incgrenade" => (HasWeapon(pawn,48) ? 48 : 46,"molotov_projectile"),
             _ => (0,"")
         };
         Vector3 eye = Position(feet) + Vector3.UnitZ * pawn.ViewOffset.Z;
@@ -40,8 +87,15 @@ public sealed partial class BotCrosshair
         StopView(slot,s,bot);
         StopActions(slot,s);
         StopBrake(slot,s);
+        StopWalking(slot,s);
+        StopTravelRun(slot,s);
+        StopOpeningRun(slot,s);
+        StopFollowingSteps(slot,s);
+        StopRecordedContactSteps(slot,s);
         StopFiring(slot,s);
         SetFireBlock(slot,s,false);
+        s.MoveToken = controller.StartUsercmdMovement(slot,0,0);
+        if (s.MoveToken <= 0) return false;
         s.UtilityWeapon = def;
         var direction = Aim.Toward(velocity);
         s.InventoryAim = new(Math.Clamp((direction.Pitch + 10f) / (direction.Pitch < -10f ? 0.889f : 1.111f), -89, 89),
@@ -50,10 +104,17 @@ public sealed partial class BotCrosshair
         s.Lineup = new(pawn.EntityHandle.Raw, projectile, origin, velocity, s.FlashStart + 3.4f);
         s.UtilityEquippedAt = s.NextEquipAttempt = 0;
         s.FlashThrown = false;
+        s.ThrowReleased = false;
+        s.PinReadyAt = 0;
         HoldThrowButtonsUp(slot,s);
+        if (s.ThrowSuppression <= 0)
+        {
+            FinishLongFlash(slot,s,pawn,bot);
+            return false;
+        }
         s.View = ReadView(pawn);
         s.Velocity = Vector2.Zero;
-        s.MoveToken = controller.StartUsercmdMovement(slot,0,0);
+        lineupRequests++;
         return true;
     }
 
@@ -61,12 +122,13 @@ public sealed partial class BotCrosshair
     {
         if (s.InventoryAim is not { } aim) return false;
         int active = controller!.BotActiveWeaponDef(slot);
-        if (s.FlashThrown || now - s.FlashStart >= 2.8f || (active != s.UtilityWeapon && s.UtilityEquippedAt > 0) ||
+        if (s.FlashThrown || now - s.FlashStart >= 3.4f || (active != s.UtilityWeapon && s.UtilityEquippedAt > 0) ||
             bot.IsEnemyVisible && s.ActionButton == 0 && !s.ThrowReleased || !HasWeapon(pawn,s.UtilityWeapon))
         {
             FinishLongFlash(slot,s,pawn,bot);
             return false;
         }
+        if (s.ThrowReleased) return true;
         if (active != s.UtilityWeapon)
         {
             if (now >= s.NextEquipAttempt)
@@ -78,7 +140,11 @@ public sealed partial class BotCrosshair
         }
         if (s.UtilityEquippedAt == 0) s.UtilityEquippedAt = now;
         s.View = s.View.Advance(aim,dt,true,ref s.Velocity);
-        ApplyView(slot,s);
+        if (!SetViewToken(slot,s))
+        {
+            FinishLongFlash(slot,s,pawn,bot);
+            return false;
+        }
         PressThrowWhenReady(slot,s,pawn,aim,now);
         return true;
     }

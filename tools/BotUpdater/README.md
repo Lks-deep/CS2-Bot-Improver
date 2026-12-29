@@ -4,7 +4,7 @@
 
 ## 使用
 
-关闭 CS2 和旧 Studio。本工作区打开 `outputs/CS2BotUpdater/CS2BotStudio-2.23.exe`，点击「更新 v2.23.0」，再点「启动机器人模式」。Studio 使用旁边的 `StudioGame` 独立游戏副本。原作者 Panel 从 Steam 游戏目录单独启动。
+关闭 CS2 和旧 Studio。本工作区打开 `outputs/CS2BotUpdater/CS2BotStudio-2.24.exe`，点击「更新 v2.24.0」，再点「启动机器人模式」。Studio 使用旁边的 `StudioGame` 独立游戏副本。原作者 Panel 从 Steam 游戏目录单独启动。
 
 从 ZIP 安装时，在 Steam 目录以外完整解压便携包。先按原项目说明在 Steam 安装基础模组。若旧 Studio 安装在 Steam 目录，先用旧 Studio 的「恢复原版」恢复那套插件，并保留原有学习录制。然后在新便携包目录打开 PowerShell，运行以下命令（把示例改成实际路径）。会完整复制一份游戏，预留约 75 GB。
 
@@ -13,6 +13,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Initialize-StudioGame.
 ```
 
 复制完成后，打开便携包里的 `CS2BotStudio.exe` 并更新。原有设置和录制如果仍在 Steam 的游戏目录内，会随文件复制到独立副本。升级时保留 `StudioGame` 和 `releases`。新 Studio 的「还原独立副本」只还原 StudioGame 中的基础插件。
+
+## v2.24.0 持枪模仿、道具和击杀后切刀
+
+- 在「操作学习与键位回放」打开「允许人机学习录制内容」，可以直接用以前录过的沙二数据。持枪时参考同地图、同层、相近身位的准星，瞄点投到世界坐标并检查出口是否可见。架住或蹲着的录制也可匹配。
+- 使用默认「原版交火」时，BOT 见到敌人才会匹配附近的实战录制，短暂复刻 A/D 或蹲起，原版继续跟枪和开火。控制台输入 `css_habit` 查看样本和实际执行的帧数。
+- 道具购买使用游戏的正常经济和库存。原版道具点位会优先挑选 BOT 背包里有的道具，切出并真正投掷后才套用原版轨迹。在「战术与身法」把道具频率设为「正常」，关闭时也会关闭购买。
+- 击杀后持枪至少 1.5 秒；歼灭后也等待 1.5 秒再切刀。仍有敌人或需要拆包时继续原版处理。
 
 ## v2.23.0 还原原版交火、确认出口后再预瞄
 

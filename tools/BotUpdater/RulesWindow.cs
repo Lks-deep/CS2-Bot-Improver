@@ -68,7 +68,7 @@ namespace BotUpdater
             new Rule("Spawn","模仿","出生位模仿","战术页选了模仿玩家路线后，同地图、同阵营、同出生位的人机会尝试复刻走位。"),
             new Rule("Route","模仿","录制路段跟随","人机走到和录制相近的位置、方向，并持有相同武器时，尝试模仿你的走位、视角、蹲跳和静步。"),
             new Rule("Sight","模仿","沿途准心摆放","武器、位置和行进方向匹配时，只参考仍然看得到同一个出口的录制准星。"),
-            new Rule("GunHabit","模仿","接敌转向和急停","同类武器的录制够多时，参考你如何拉枪、急停或边走边开枪。")
+            new Rule("GunHabit","模仿","接敌横移和蹲起","原版交火时，用同位置和枪械的录制复刻短段横移、蹲姿。Studio 自定义交火可参考录制的拉枪和急停习惯。")
         };
 
         private readonly string path;
@@ -168,7 +168,7 @@ namespace BotUpdater
         {
             if (removed.Checked) return "已删除";
             if (rule.Group == "准备期" && !settings.Warmup) return "准备期总开关已关";
-            if ((rule.Key=="Recoil" || rule.Key=="GunHabit") && !settings.Allows("Engage")) return "需恢复遇敌瞄准";
+            if (rule.Key=="Recoil" && !settings.Allows("Engage")) return "需恢复遇敌瞄准";
             if (rule.Group == "模仿" && !settings.ApplyHabits) return "需开启人机学习";
             if ((rule.Key=="ShareKnife" && settings.Value("AutoKnife")==0) ||
                 (rule.Key=="Spin" && settings.Value("SpinChance")==0) ||

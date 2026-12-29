@@ -75,7 +75,8 @@ public sealed partial class BotCrosshair
                 "出生位模仿需要开启学习和对应规则";
             cmd.ReplyToCommand($"开局：{source}。{availability}。本图可用出生片段 {routes.OpeningCount}，实际执行 {spawnStarts} 次 / {spawnTicks} 帧。");
             cmd.ReplyToCommand($"沿途走位复刻：累计 {routeTicks} 帧（含开局）。");
-            cmd.ReplyToCommand($"沿途准心学习：匹配 {learnedViewMatches} 次，实际提交 {learnedViewTicks} 帧。");
+            cmd.ReplyToCommand($"持枪预瞄：本图 {routes.PreAimCount} 个角度样本，匹配 {learnedViewMatches} 次，实际提交 {learnedViewTicks} 帧。");
+            cmd.ReplyToCommand($"接敌步法：本图 {routes.ContactCount} 个样本，实际执行 {learnedContactStarts} 次，横移 {learnedContactStrafeTicks} 帧，蹲姿 {learnedContactDuckTicks} 帧。");
             cmd.ReplyToCommand($"准备动作录制与复刻 {(studio.FreezeHabits?"已开启":"已关闭")}，本次保存 {freezeCaptures} 段，BOT 复刻 {freezeReplayStarts} 次 / {freezeReplayTicks} 帧。");
             foreach (var pair in states.Where(x => x.Value.Follow != null))
             {

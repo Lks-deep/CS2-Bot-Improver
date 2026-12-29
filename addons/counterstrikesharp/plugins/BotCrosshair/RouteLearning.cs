@@ -27,6 +27,7 @@ public sealed partial class BotCrosshair
     }
 
     private int routeStarts, routeTicks, routeJumps, learnedViewMatches, learnedViewTicks, verifiedExitTicks;
+    private int learnedContactStarts, learnedContactTicks, learnedContactDuckTicks, learnedContactStrafeTicks;
     private readonly Dictionary<int,(nint Pawn,float Until)> routeRetry = new();
     private sealed class RouteFollow(RecordedRoutes.Entry entry,Vector3 goal,float now)
     {
@@ -45,6 +46,18 @@ public sealed partial class BotCrosshair
         public double PositionError, AngleError;
         public ulong Held;
         public float Renew;
+    }
+
+    private sealed class ContactSteps(RecordedRoutes.ContactSample sample,Vector3 position,float yawOffset,float now)
+    {
+        public readonly RecordedRoutes.ContactSample Sample=sample;
+        public readonly Vector3 Origin=position;
+        public readonly float YawOffset=yawOffset;
+        public readonly float Started=now;
+        public int Frame;
+        public long Move, Duck;
+        public float RenewDuck;
+        public bool Counted;
     }
 
     private void LoadRoutes()
@@ -97,47 +110,166 @@ public sealed partial class BotCrosshair
         Vector3 eye,Vector3 focus,CCSWeaponBase weapon,float now,float dt,Func<Vector3,bool> clearExit)
     {
         Aim goal=Aim.Toward(focus-eye);
-        bool useRecording=studio.ApplyHabits && studio.Allows("Sight") && s.Action==0 &&
-            movement.LengthSquared()>=65*65 && !pawn.IsScoped;
-        if (!useRecording)
-        {
-            if (!AssistView(slot,s,pawn,bot,goal,now,dt)) return false;
-            verifiedExitTicks++;
-            return true;
-        }
-        int gun=weapon.AttributeManager.Item.ItemDefinitionIndex;
-        float heading=Aim.Toward(movement).Yaw;
-        bool Matches(HabitRecording.Sight sample) => sample.Gun==gun &&
-            Vector3.DistanceSquared(pos,new(sample.X,sample.Y,sample.Z))<80*80 &&
-            MathF.Abs(sample.Z-pos.Z)<18 && MathF.Abs(Aim.Wrap(sample.Heading-heading))<24 &&
-            goal.OffsetTo(new(sample.Pitch,sample.Yaw)).Length()<8f;
-        if (now>=s.NextHabitSample || s.HabitSight is { } old && !Matches(old))
-        {
-            s.NextHabitSample=now+0.30f;
-            var sample=HabitRecording.Match(sights.Where(Matches),gun,pos,heading,goal);
-            if (sample==null && routes.Match(pos,pos+Vector3.Normalize(movement)*450,gun,goal) is { } route)
-            {
-                var f=route.Run.Frames[route.Index];
-                sample=new(gun,f.Pos.X,f.Pos.Y,f.Pos.Z,heading,f.View.Pitch,f.View.Yaw);
-            }
-            s.HabitSight=sample!=null && Matches(sample) ? sample : null;
-            if (s.HabitSight!=null) learnedViewMatches++;
-        }
         bool recorded=false;
-        if (s.HabitSight is { } target && Matches(target))
+        if (studio.ApplyHabits && studio.Allows("Sight") && s.Action==0 &&
+            !pawn.IsScoped && !bot.EyeAnglesUnderPathFinderControl && !bot.IsOpeningDoor)
         {
-            float radians=MathF.PI/180f, pitch=target.Pitch*radians, yaw=target.Yaw*radians;
-            var direction=new Vector3(MathF.Cos(pitch)*MathF.Cos(yaw),MathF.Cos(pitch)*MathF.Sin(yaw),-MathF.Sin(pitch));
-            if (clearExit(eye+direction*Vector3.Distance(eye,focus)))
+            int gun=weapon.AttributeManager.Item.ItemDefinitionIndex;
+            float? heading=movement.LengthSquared()>=38*38 ? Aim.Toward(movement).Yaw : null;
+            bool crouched=pawn.ViewOffset.Z<55;
+            Vector3? Accept(RecordedRoutes.PreAim sample)
             {
-                goal=new(target.Pitch,target.Yaw);
+                Vector3 offset=sample.Position-pos;
+                if (!RecordedRoutes.SimilarGun(sample.Gun,gun) || MathF.Abs(offset.Z)>14 ||
+                    offset.LengthSquared()>78*78 || heading.HasValue && sample.Heading.HasValue &&
+                    MathF.Abs(Aim.Wrap(sample.Heading.Value-heading.Value))>102) return null;
+                return RecordedRoutes.ProjectPreAim(sample,eye,focus);
+            }
+            static RecordedRoutes.PreAim FromSight(HabitRecording.Sight s) => new(new(s.X,s.Y,s.Z),
+                new(s.Pitch,s.Yaw),s.Gun,float.IsFinite(s.Heading) ? s.Heading : null,s.Duck);
+
+            var point=s.HabitSight is { } current ? Accept(FromSight(current)) : null;
+            if (point.HasValue && !clearExit(point.Value)) point=null;
+            if (now>=s.NextHabitSample)
+            {
+                s.NextHabitSample=now+(point.HasValue ? 0.35f : 0.22f);
+                var candidates=routes.PreAimNear(pos,gun,heading)
+                    .Concat(sights.Select(FromSight))
+                    .Select(sample=>(Sample:sample,Point:Accept(sample)))
+                    .Where(pair=>pair.Point.HasValue)
+                    .Select(pair=>(pair.Sample,Point:pair.Point!.Value,
+                        Score:Vector3.DistanceSquared(pos,pair.Sample.Position) +
+                        Vector3.DistanceSquared(focus,pair.Point.Value)*0.28f +
+                        (pair.Sample.Gun==gun ? 0 : 160) + (pair.Sample.Duck==crouched ? 0 : 140)))
+                    .OrderBy(pair=>pair.Score).Take(8);
+                foreach (var candidate in candidates)
+                {
+                    if (!clearExit(candidate.Point)) continue;
+                    var selected=candidate.Sample;
+                    // Keep a valid sample as the bot crosses adjacent recording cells.
+                    if (point.HasValue && Vector3.DistanceSquared(point.Value,candidate.Point)<12*12) break;
+                    s.HabitSight=new(selected.Gun,selected.Position.X,selected.Position.Y,selected.Position.Z,
+                        selected.Heading ?? float.NaN,selected.View.Pitch,selected.View.Yaw,selected.Duck);
+                    point=candidate.Point;
+                    learnedViewMatches++;
+                    break;
+                }
+            }
+            if (point.HasValue)
+            {
+                goal=Aim.Toward(point.Value-eye);
                 recorded=true;
+            }
+            else
+            {
+                s.HabitSight=null;
             }
         }
         if (!AssistView(slot,s,pawn,bot,goal,now,dt)) return false;
         if (recorded) learnedViewTicks++;
         verifiedExitTicks++;
         return true;
+    }
+
+    private bool TryRecordedContactSteps(int slot,State state,CCSPlayerPawn pawn,CCSBot bot,Vector3 position,Vector3 eye,
+        Vector3 aimPoint,CCSWeaponBase weapon,float now,Func<Vector3,float> trace)
+    {
+        if (CustomCombat || !studio.ApplyHabits || !studio.Allows("GunHabit") || bot.IsOpeningDoor || bot.IsStuck ||
+            bot.EyeAnglesUnderPathFinderControl || pawn.IsScoped || weapon.InReload || state.BrakeToken>0 ||
+            pawn.GroundEntity?.IsValid!=true || Position(pawn.AbsVelocity).LengthSquared()>155*155 ||
+            (weapon.VData?.GearSlot is not (gear_slot_t.GEAR_SLOT_RIFLE or gear_slot_t.GEAR_SLOT_PISTOL)))
+        {
+            StopRecordedContactSteps(slot,state);
+            return false;
+        }
+
+        Aim actual=ReadView(pawn), target=Aim.Toward(aimPoint-eye);
+        int gun=weapon.AttributeManager.Item.ItemDefinitionIndex;
+        if (actual.OffsetTo(target).LengthSquared()>34*34)
+        {
+            StopRecordedContactSteps(slot,state);
+            return false;
+        }
+        if (state.Contact is not {} move)
+        {
+            if (now<state.NextContactSteps) return false;
+            state.NextContactSteps=now+0.45f;
+            if (routes.MatchContact(position,gun,target) is not {} sample) return false;
+            move=new(sample,position,Aim.Wrap(target.Yaw-sample.Anchor.View.Yaw),now);
+            state.Contact=move;
+            state.NextContactSteps=now+2.6f;
+        }
+        var frames=move.Sample.Frames;
+        float time=frames[0].Time+now-move.Started;
+        if (time>=frames[^1].Time || Vector3.DistanceSquared(move.Origin,position)>64*64 ||
+            MathF.Abs(move.Origin.Z-position.Z)>16f || !RecordedRoutes.SimilarGun(move.Sample.Anchor.Gun,gun) ||
+            MathF.Abs(Aim.Wrap(target.Yaw-move.Sample.Anchor.View.Yaw-move.YawOffset))>28f)
+        {
+            StopRecordedContactSteps(slot,state);
+            return false;
+        }
+        while (move.Frame+1<frames.Length && frames[move.Frame+1].Time<=time) move.Frame++;
+        var frame=frames[move.Frame];
+        float angle=Aim.Wrap(frame.View.Yaw+move.YawOffset-actual.Yaw)*MathF.PI/180f;
+        float forward=Math.Clamp(frame.Forward*MathF.Cos(angle)-frame.Left*MathF.Sin(angle),-0.30f,0.30f);
+        float side=Math.Clamp(frame.Forward*MathF.Sin(angle)+frame.Left*MathF.Cos(angle),-0.72f,0.72f);
+        if (MathF.Abs(frame.Left)<0.17f) side=0;
+        bool strafing=MathF.Abs(side)>=0.17f;
+        bool crouching=(frame.Buttons & (ulong)PlayerButtons.Duck)!=0;
+        if (strafing)
+        {
+            float yaw=actual.Yaw*MathF.PI/180f;
+            var ahead=new Vector3(MathF.Cos(yaw),MathF.Sin(yaw),0);
+            var left=new Vector3(-ahead.Y,ahead.X,0);
+            var travel=Vector3.Normalize(ahead*forward+left*side)*50f;
+            // Check beyond the current position before submitting recorded A/D.
+            if (trace(eye+travel)<0.98f || trace(eye+travel-Vector3.UnitZ*(pawn.ViewOffset.Z+28f))>=0.99f)
+            {
+                StopRecordedContactSteps(slot,state);
+                return false;
+            }
+            if (move.Move<=0) move.Move=controller!.StartUsercmdMovement(slot,forward,side);
+            else if (!controller!.UpdateUsercmdMovement(slot,move.Move,forward,side))
+            {
+                StopRecordedContactSteps(slot,state);
+                return false;
+            }
+            if (move.Move<=0)
+            {
+                StopRecordedContactSteps(slot,state);
+                return false;
+            }
+            learnedContactStrafeTicks++;
+        }
+        else if (move.Move>0)
+        {
+            controller!.CancelUsercmdMovement(slot,move.Move);
+            move.Move=0;
+        }
+        if (crouching && (move.Duck<=0 || now>=move.RenewDuck))
+        {
+            if (move.Duck>0) controller!.CancelUsercmdInjection(slot,move.Duck);
+            move.Duck=controller!.InjectUsercmd(slot,(ulong)PlayerButtons.Duck,120);
+            move.RenewDuck=now+0.085f;
+        }
+        else if (!crouching && move.Duck>0)
+        {
+            controller!.CancelUsercmdInjection(slot,move.Duck);
+            move.Duck=0;
+        }
+        if (move.Duck>0) learnedContactDuckTicks++;
+        if (move.Move<=0 && move.Duck<=0) return false;
+        if (!move.Counted) { move.Counted=true; learnedContactStarts++; }
+        learnedContactTicks++;
+        return true;
+    }
+
+    private void StopRecordedContactSteps(int slot,State state)
+    {
+        if (state.Contact is not {} move) return;
+        if (move.Move>0) controller!.CancelUsercmdMovement(slot,move.Move);
+        if (move.Duck>0) controller!.CancelUsercmdInjection(slot,move.Duck);
+        state.Contact=null;
     }
 
     private bool FollowRoute(int slot,State s,CCSPlayerPawn pawn,CCSBot bot,Vector3 pos,Vector3 goal,int gun,float now,float dt,RecordedRoutes.Entry? spawn=null)

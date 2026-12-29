@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.23.0";
+    public override string ModuleVersion => "2.24.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -78,6 +78,8 @@ public sealed partial class BotCrosshair : BasePlugin
         public float ActionEnd;
         public float ActionYaw;
         public RouteFollow? Follow;
+        public ContactSteps? Contact;
+        public float NextContactSteps;
         public float NextRoute;
         public bool SpinAirborne;
         public float ActionPitch;
@@ -155,6 +157,9 @@ public sealed partial class BotCrosshair : BasePlugin
         RegisterEventHandler<EventRoundStart>((_, _) =>
         {
             Clear();
+            keepGunAfterKill.Clear();
+            utilityBuyChecked.Clear();
+            roundKnifeAt=0;
             ResetEconomy();
             bool hadLearning = studio.ApplyHabits;
             ReadSettings();
@@ -190,6 +195,7 @@ public sealed partial class BotCrosshair : BasePlugin
             winningTeam = ev.Winner is 2 or 3 ? ev.Winner : 0;
             ResetFreeze();
             freezeStart = winningTeam == 0 ? 0 : Server.CurrentTime;
+            roundKnifeAt = freezeStart>0 ? freezeStart+KnifeDelayAfterKill : 0;
             ScheduleRoundChat();
             frozen = true;
             return HookResult.Continue;
@@ -198,6 +204,9 @@ public sealed partial class BotCrosshair : BasePlugin
         {
             if (ev.Userid is { IsValid: true } victim)
             {
+                keepGunAfterKill.Remove(victim.Slot);
+                if (mapReady && enabled && Utilities.GetGameRules()?.WarmupPeriod==false)
+                    NoteBotKill(victim,ev.Attacker,Server.CurrentTime);
                 if (mapReady && enabled && dust2 && !frozen && victim.PlayerPawn.Value?.AbsOrigin is { } death)
                     reports.Warn(victim.TeamNum, Position(death), Server.CurrentTime, true);
                 if (victim.Slot == captureSlot) FinishCapture();
@@ -214,6 +223,7 @@ public sealed partial class BotCrosshair : BasePlugin
         {
             if (ev.Userid is { IsValid: true } player)
             {
+                keepGunAfterKill.Remove(player.Slot);
                 if (player.Slot == captureSlot) FinishCapture();
                 teamOrders.Remove(player.Slot);
                 Release(player.Slot);
@@ -273,6 +283,9 @@ public sealed partial class BotCrosshair : BasePlugin
         captureOnce = false;
         retryCapture = 0;
         winningTeam = 0;
+        keepGunAfterKill.Clear();
+        utilityBuyChecked.Clear();
+        roundKnifeAt=0;
         roundOver = false;
         ResetFreeze();
         upstreamModesPending = true;
@@ -334,9 +347,11 @@ public sealed partial class BotCrosshair : BasePlugin
             $"utility_calls={utilityCalls} door_grenades={openingDoorGrenades} hurt_support={hurtSupports} step_sync={stepSync} " +
             $"rotate_orders={rotationsOrdered} retake_orders={retakesOrdered} retake_arrivals={retakeArrivals} " +
             $"spawn_clips={routes.OpeningCount} spawn_starts={spawnStarts} spawn_ticks={spawnTicks} learned_runs={routes.Count} route_starts={routeStarts} route_ticks={routeTicks} route_jumps={routeJumps} learned_view_matches={learnedViewMatches} learned_view_ticks={learnedViewTicks} " +
-            $"inventory_throws={inventoryThrows} intent_chats={intentChats} round_chats={roundChats} site_entries={entryOrders} postplant_orders={postPlantOrders} split_orders={splitOrders} " +
+            $"utility_purchases={utilityPurchases} lineup_requests={lineupRequests} inventory_throws={inventoryThrows} intent_chats={intentChats} round_chats={roundChats} site_entries={entryOrders} postplant_orders={postPlantOrders} split_orders={splitOrders} " +
             $"rollout_over_150={openings.Values.Count(a => a.PeakRunSpeed > 150)}/{openings.Count} spawn_repaths={nativeRetries} spawn_exits={spawnExits} " +
-            $"combat_source={(CustomCombat ? "studio" : "native")} exit_aim_ticks={verifiedExitTicks}");
+            $"combat_source={(CustomCombat ? "studio" : "native")} exit_aim_ticks={verifiedExitTicks} delayed_round_knives={delayedRoundKnives} " +
+            $"learned_preaim_samples={routes.PreAimCount} learned_contact_samples={routes.ContactCount} " +
+            $"learned_contact_steps={learnedContactStarts}/{learnedContactTicks} learned_contact_strafe={learnedContactStrafeTicks} learned_contact_duck={learnedContactDuckTicks}");
     }
 
     private void Clear(bool preserveOpenings = false)
@@ -355,6 +370,7 @@ public sealed partial class BotCrosshair : BasePlugin
     {
         if (!states.Remove(slot, out State? state) || controller == null) return;
         ReleaseFreezeWeapon(slot,state);
+        StopRecordedContactSteps(slot,state);
         LeaveRoute(slot,state);
         StopTravelRun(slot, state);
         StopBrake(slot, state);
@@ -384,12 +400,13 @@ public sealed partial class BotCrosshair : BasePlugin
         UpdatePlayback();
         if (frozen)
         {
-            if (roundOver) { RoundChat(now); return; }
+            if (roundOver) { RoundChat(now); UpdateRoundKnives(now); return; }
             if (freezeStart <= 0) return;
             ChoosePlans();
             RunEconomyCheck(now);
             if (Utilities.GetGameRules() is { FreezePeriod:true, WarmupPeriod:false } rules)
             {
+                BuyMissingUtility(now,rules);
                 CaptureFreezeFrame(now,rules);
                 if (studio.Warmup) TickFreeze(now,rules);
             }
@@ -462,16 +479,16 @@ public sealed partial class BotCrosshair : BasePlugin
         int tick = Server.TickCount;
         float dt = Math.Clamp((tick - state.LastTick) * Server.TickInterval, 0f, 0.032f);
         state.LastTick = tick;
+        if (AdvanceInventoryThrow(slot,state,pawn,bot,now,dt)) return;
         Vector3 pos = Position(origin);
         bool nativeOpening = NativeRollout(now);
-        if (nativeOpening && state.Follow is not { FromSpawn: true } &&
+        if (nativeOpening && !bot.IsEnemyVisible && state.Contact==null && state.Follow is not { FromSpawn: true } &&
             (!openings.TryGetValue(slot,out var learnedOpening) || learnedOpening.Pawn != state.Pawn || !learnedOpening.Sample.HasValue))
         {
             CheckNativeDeparture(state,pawn,bot,pos,now);
             return;
         }
         if (state.Action == Spin && ContinueContactSpin(slot,state,pawn,bot,now)) return;
-        if (AdvanceInventoryThrow(slot,state,pawn,bot,now,dt)) return;
         Vector3 eye = pos + new Vector3(0, 0, pawn.ViewOffset.Z);
         Vector3 movement = Position(pawn.AbsVelocity);
         movement.Z = 0;
@@ -530,7 +547,8 @@ public sealed partial class BotCrosshair : BasePlugin
                     ScanSpottedContacts(slot, pawn, enemy.Handle, eye, now, TraceTo);
                 }
                 state.DangerUntil = now + 3f;
-                if (firstContact && TryContactSpin(slot,state,pawn,eye,movement,aimPoint-eye,weapon,now,TraceTo))
+                bool recordedSteps=TryRecordedContactSteps(slot,state,pawn,bot,pos,eye,aimPoint,weapon,now,TraceTo);
+                if (firstContact && !recordedSteps && TryContactSpin(slot,state,pawn,eye,movement,aimPoint-eye,weapon,now,TraceTo))
                 {
                     state.NextDraw = 0;
                     if (Draw(slot,state,pawn,weapon,now)) return;
@@ -550,6 +568,7 @@ public sealed partial class BotCrosshair : BasePlugin
             }
         }
 
+        StopRecordedContactSteps(slot,state);
         if (!CustomCombat && (bot.IsEnemyVisible || bot.IsAttacking || bot.IsAimingAtEnemy))
         {
             LeaveRoute(slot,state);
@@ -1024,7 +1043,8 @@ public sealed partial class BotCrosshair : BasePlugin
 
     private void EquipKnife(int slot, State state, CCSPlayerPawn pawn, float now)
     {
-        if (state.KnifeToken > 0 || now < state.NextKnife || controller!.GetWeaponLock(slot) != LockTarget.None)
+        if (state.KnifeToken > 0 || now < state.NextKnife || KeepGunAfterKill(slot,pawn,now) ||
+            controller!.GetWeaponLock(slot) != LockTarget.None)
             return;
         state.NextKnife = now + 1f;
         if (FindGun(pawn) == 0) return;

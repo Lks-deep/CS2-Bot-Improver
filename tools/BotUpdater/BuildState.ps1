@@ -3,21 +3,33 @@ param($Metadata, $Options, [string]$Output)
 # Preserve the upstream combat, map support and navigation retries.
 $source='addons/counterstrikesharp/plugins/BotState'
 $trees=@([Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText('global using System; global using System.Collections.Generic; global using System.Linq; global using System.IO; global using System.Threading.Tasks;'))
-function Remove-Block($text,$start,$end) {
+function Remove-Block($text,$start,$end,[string]$replacement='') {
     $a=$text.IndexOf($start)
     $b=$text.IndexOf($end,[Math]::Max(0,$a))
     if($a -lt 0 -or $b -le $a){throw "Smarter-Bot source changed at $start"}
-    return $text.Remove($a,$b-$a)
+    return $text.Remove($a,$b-$a).Insert($a,$replacement)
 }
 foreach($file in Get-ChildItem $source -Filter '*.cs') {
     $s=[IO.File]::ReadAllText($file.FullName)
     $remove = switch($file.Name) {
-        'BotState.Lifecycle.cs' { '        InstallBotBlindHook();','        RegisterEventHandler<EventPlayerBlind>(OnPlayerBlind);' }
+        'BotState.Lifecycle.cs' {
+            '        InstallBotBlindHook();','        RegisterEventHandler<EventPlayerBlind>(OnPlayerBlind);',
+            '        ReleaseKnifeLocks();','        _eliminationHandled = false;'
+        }
         'BotState.Tick.cs' { '        ProcessFlashbangAvoidance();' }
     }
     foreach($line in $remove) {
         if(!$s.Contains($line)) {throw "Smarter-Bot source changed at $line"}
         $s=$s.Replace($line,'')
+    }
+    if($file.Name -eq 'BotState.Lifecycle.cs') {
+        # Studio owns post-kill weapon timing. Keep the immediate defuse recovery.
+        $s=Remove-Block $s '        bool alreadyHandled = _eliminationHandled;' '        return HookResult.Continue;' `
+            ('        RestoreDefuseAfterElimination(victim.Slot, victimTeam);' + "`r`n")
+    }
+    if($file.Name -eq 'BotState.Weapons.cs') {
+        $s=Remove-Block $s '    private readonly HashSet<int> _knifeLockedBotSlots' '    // Cancels a reload'
+        $s=$s.Replace('    private const ulong InspectButtonMask = (ulong)PlayerButtons.Inspect;','')
     }
     if($file.Name -eq 'BotState.Movement.cs') {
         $s=Remove-Block $s '        // Jump Crouch Forward/Backward' '        _prevInAir[idx] = inAir;'

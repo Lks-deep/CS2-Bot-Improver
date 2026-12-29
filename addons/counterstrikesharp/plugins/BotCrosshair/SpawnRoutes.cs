@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Text.Json;
 
 namespace BotCrosshair;
 
@@ -9,15 +8,10 @@ internal sealed partial class RecordedRoutes
     private readonly List<Opening> starts = new();
     public int OpeningCount => starts.Count;
 
-    private void AddOpening(string file, string map, List<Frame> frames)
+    private void AddOpening(string file, HabitRecording.ClipInfo? info, List<Frame> frames)
     {
         if (frames.Count < 32 || frames[0].Time != 0) return;
-        string path = Path.ChangeExtension(file, ".meta.json");
-        if (!File.Exists(path)) return;
-        HabitRecording.ClipInfo? info;
-        try { info = JsonSerializer.Deserialize<HabitRecording.ClipInfo>(File.ReadAllText(path)); }
-        catch (JsonException) { return; }
-        if (info?.Spawn is not {} point || info.Map != map || info.Team is not (2 or 3)) return;
+        if (info?.Spawn is not {} point || info.Team is not (2 or 3)) return;
         Vector3 spawn = new(point.X,point.Y,point.Z);
         // Continuations share the same spawn metadata even after the player has crossed the map.
         if (!(Vector3.DistanceSquared(spawn,frames[0].Pos) <= 24*24)) return;

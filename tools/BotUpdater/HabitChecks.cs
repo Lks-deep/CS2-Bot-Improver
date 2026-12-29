@@ -170,6 +170,45 @@ internal static class HabitChecks
         Check(routes.Match(pos,2*pos-goal,59,view) == null && routes.Match(pos with { Z = 180 },goal,42,view) == null &&
             routes.Match(pos,goal,7,view) == null && RecordedRoutes.Load(folder,"de_nuke").Count == 0,
             "Recorded routes reject another direction, floor, weapon or map");
+
+        var gunRows=new List<string>{ rows[0] };
+        for (int i=0;i<82;i++)
+        {
+            bool firing=i is >= 30 and <= 44;
+            int posture=i is >= 37 and <= 52 ? 4 : 0;
+            float side=i is >= 28 and <= 37 ? -1 : i is >= 42 and <= 51 ? 1 : 0;
+            gunRows.Add(FormattableString.Invariant($"{i/64f:F5},10,24,90,0,0,0,{(firing ? 1 : 0)+posture},0,0,0,7,0,{side}"));
+        }
+        File.WriteAllLines(Path.Combine(folder,"de_dust2_contact.csv"),gunRows);
+        routes=RecordedRoutes.Load(folder,"de_dust2");
+        var muzzle=new System.Numerics.Vector3(10,24,154);
+        var exit=muzzle+new System.Numerics.Vector3(400,0,0);
+        var sights=routes.PreAimNear(pos,16,null).ToArray();
+        Check(sights.Any(s=>!s.Heading.HasValue && s.Gun==7) &&
+            routes.PreAimNear(pos with {Z=110},16,null).Count()==0 &&
+            routes.PreAimNear(pos,9,null).Count()==0, "Raw rifle preaim can match a stationary hold and compatible weapon, while rejecting other floors or a sniper");
+        var recorded=sights.First(s=>!s.Duck);
+        Check(RecordedRoutes.ProjectPreAim(recorded,muzzle with {Y=36},exit)==exit &&
+            RecordedRoutes.ProjectPreAim(recorded,muzzle,exit with {Z=235})==null &&
+            RecordedRoutes.ProjectPreAim(recorded,muzzle,muzzle-new System.Numerics.Vector3(400,0,0))==null,
+            "Recorded rifle aim projects across player offset to the same world opening and rejects different heights or directions");
+        var contact=routes.MatchContact(pos,16,new(0,0));
+        Check(contact!=null && contact.Frames.Any(f=>f.Left<0) && contact.Frames.Any(f=>f.Left>0) &&
+            contact.Frames.Any(f=>(f.Buttons & 4)!=0) && routes.MatchContact(pos,9,new(0,0))==null &&
+            routes.MatchContact(pos,16,new(0,90))==null && RecordedRoutes.Load(folder,"de_nuke").ContactCount==0,
+            "Recorded contact preserves left-right and crouch near the shot only for a matched aim, gun class and map");
+        string metadata=Path.Combine(folder,"de_dust2_contact.meta.json");
+        var info=new HabitRecording.ClipInfo(1,"de_dust2","test",1,2,DateTime.UtcNow,100,1f/64,null,[]);
+        File.WriteAllText(metadata,JsonSerializer.Serialize(info));
+        Check(RecordedRoutes.Load(folder,"de_dust2").ContactCount==0,
+            "Recorded attacks known to have no weapon fire do not train contact footwork");
+        File.WriteAllText(metadata,JsonSerializer.Serialize(info with {Events=[new(130,"weapon_fire","weapon_ak47")]}));
+        Check(RecordedRoutes.Load(folder,"de_dust2").ContactCount==1,"Actual shot events anchor contact footwork when available");
+        File.WriteAllText(metadata,JsonSerializer.Serialize(info with {Map="de_dust2_custom"}));
+        File.WriteAllLines(Path.Combine(folder,"de_dust2_custom_20261229_110000_0000000.csv"),gunRows);
+        routes=RecordedRoutes.Load(folder,"de_dust2");
+        Check(routes.ContactCount==0 && routes.PreAimCount==0,
+            "Map name prefix and conflicting metadata cannot add another map's contact or preaim frames");
     }
 
     private static void Check(bool passed, string label)

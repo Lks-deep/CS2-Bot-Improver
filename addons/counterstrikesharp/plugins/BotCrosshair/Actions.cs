@@ -45,6 +45,42 @@ public sealed partial class BotCrosshair
     private int freezeMeasured, freezeMotion, freezeFallback, freezeConfirmed;
     private readonly Dictionary<int,Aim> previousFreezeView = new(), requestedFreezeView = new();
     private readonly HashSet<int> freezeFailed = new();
+    private const float KnifeDelayAfterKill = 1.5f;
+    private readonly Dictionary<int,(uint Pawn,float Until)> keepGunAfterKill = new();
+    private float roundKnifeAt;
+    private int delayedRoundKnives;
+
+    private void NoteBotKill(CCSPlayerController victim, CCSPlayerController? attacker, float now)
+    {
+        if (attacker is not { IsValid:true, IsBot:true, PawnIsAlive:true, TeamNum:2 or 3 } ||
+            attacker.TeamNum==victim.TeamNum || victim.TeamNum is not (2 or 3) ||
+            attacker.PlayerPawn.Value is not { IsValid:true } pawn ||
+            FreezeSlot(pawn.WeaponServices?.ActiveWeapon.Value) is not (LockTarget.Slot1 or LockTarget.Slot2)) return;
+        keepGunAfterKill[attacker.Slot]=(pawn.EntityHandle.Raw,now+KnifeDelayAfterKill);
+    }
+
+    private bool KeepGunAfterKill(int slot, CCSPlayerPawn pawn, float now) =>
+        keepGunAfterKill.TryGetValue(slot,out var hold) && hold.Pawn==pawn.EntityHandle.Raw && now<hold.Until;
+
+    private void UpdateRoundKnives(float now)
+    {
+        if (roundKnifeAt<=0 || now<roundKnifeAt) return;
+        roundKnifeAt=0;
+        if (!studio.RunWithKnife || !studio.Allows("Knife") ||
+            Utilities.GetGameRules() is not {WarmupPeriod:false, BombPlanted:false}) return;
+        var roster=GameRoster.Players().ToArray();
+        if (roster.Any(p=>p.PawnIsAlive && p.TeamNum is 2 or 3 && p.TeamNum!=winningTeam)) return;
+        foreach (var player in roster.Where(p=>p.TeamNum==winningTeam && EligibleBot(p)))
+        {
+            var pawn=player.PlayerPawn.Value!;
+            if (pawn.IsDefusing || FreezeSlot(pawn.WeaponServices?.ActiveWeapon.Value) is not (LockTarget.Slot1 or LockTarget.Slot2)) continue;
+            var state=new State { Pawn=pawn.Handle, View=ReadView(pawn) };
+            EquipKnife(player.Slot,state,pawn,now);
+            if (state.KnifeToken<=0) continue;
+            states.Add(player.Slot,state);
+            delayedRoundKnives++;
+        }
+    }
 
     private void ResolveFreezeView()
     {
