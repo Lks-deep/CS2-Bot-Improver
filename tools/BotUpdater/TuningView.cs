@@ -35,11 +35,11 @@ namespace BotUpdater
                 detail = StudioTheme.Help(entry.Detail, 10);
                 StudioTheme.Put(this, detail, 18, 45, 480, 43);
                 scale = entry.Unit == "ms" ? 1000m : entry.Key == "AimFocusInitial" ? 100m : 1m;
-                if (entry.Max == 1 || entry.Key == "AimMode" || entry.Key == "UtilityMode")
+                if (entry.Max == 1 || entry.Key == "AimMode" || entry.Key == "UtilityMode" || entry.Key == "OpeningSource")
                 {
                     choice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = entry.Label };
                     for (int i = entry.Min; i <= entry.Max; i++) choice.Items.Add(TuningCatalog.Display(entry, i));
-                    StudioTheme.Put(this, choice, 18, 89, 180, 30);
+                    StudioTheme.Put(this, choice, 18, 89, entry.Key == "OpeningSource" ? 220 : 180, 30);
                     choice.SelectedIndexChanged += delegate { if (choice.SelectedIndex >= 0) Set(choice.SelectedIndex + entry.Min, true); };
                 }
                 else

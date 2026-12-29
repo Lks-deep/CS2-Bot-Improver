@@ -47,10 +47,14 @@ public sealed partial class BotCrosshair
     private readonly Dictionary<byte, DustPlan> priorPlans = new();
     private readonly Dictionary<byte, DustPlan> recentPlans = new();
     private int openingRoutes, openingChats;
+    private bool StudioOpening => dust2 && studio.Value("OpeningSource") > 0 && studio.Allows("Plans");
+    private bool RecordedMovement => studio.Value("OpeningSource")==2 && studio.ApplyHabits && (!dust2 || StudioOpening);
+    private bool NativeRollout(float now) => !StudioOpening && openingStarted > 0 &&
+        now-openingStarted < 10f && !planted;
 
     private void ChoosePlans()
     {
-        if (!studio.Allows("Plans") || !dust2 || roundPlans.Count != 0 || Utilities.GetGameRules()?.WarmupPeriod == true) return;
+        if (!StudioOpening || roundPlans.Count != 0 || Utilities.GetGameRules()?.WarmupPeriod == true) return;
         var players = BotStudio.GameRoster.Players().Where(p => p is { IsValid: true, PawnIsAlive: true, TeamNum: 2 or 3 }).ToArray();
         foreach (var team in players.GroupBy(p => p.TeamNum))
         {
@@ -101,7 +105,7 @@ public sealed partial class BotCrosshair
         openingPending = false;
         if (Utilities.GetGameRules()?.WarmupPeriod == true) return;
         openingStarted = Server.CurrentTime;
-        if (!studio.Allows("Plans") || moveTo == null) return;
+        if (!StudioOpening || moveTo == null) return;
         // Keep the same assignments that the bots faced during the countdown.
         // Only recalculate if a player joined, left, or received another spawn.
         var players = BotStudio.GameRoster.Players().Where(EligibleBot).ToArray();
@@ -115,7 +119,7 @@ public sealed partial class BotCrosshair
             priorPlans[team.Key] = PlanFor(team.Key);
         }
         if (openings.Count > 0) announceAt = openingStarted + 0.55f;
-        if (studio.ApplyHabits && studio.Allows("Spawn") && Utilities.GetPlayerFromSlot(0) is { IsBot:false } host &&
+        if (RecordedMovement && studio.Allows("Spawn") && Utilities.GetPlayerFromSlot(0) is { IsBot:false } host &&
             host.TeamNum is 2 or 3 && !openings.Values.Any(a => a.Team == host.TeamNum && a.Sample.HasValue))
             host.PrintToChat($"[Studio] 本回合没有同出生位的可用开局录制（本图 {routes.OpeningCount} 段），继续原战术。");
     }
@@ -124,7 +128,7 @@ public sealed partial class BotCrosshair
     {
         openings.Clear();
         openingPlans.Clear();
-        if (!studio.Allows("Plans") || moveTo == null || Utilities.GetGameRules()?.WarmupPeriod == true) return;
+        if (!StudioOpening || moveTo == null || Utilities.GetGameRules()?.WarmupPeriod == true) return;
         ChoosePlans();
 
         var teams = BotStudio.GameRoster.Players().Where(EligibleBot).GroupBy(p => p.TeamNum);
@@ -148,7 +152,7 @@ public sealed partial class BotCrosshair
             {
                 var pawn = players[entry.Key].PlayerPawn.Value!;
                 var job = new OpeningAssignment(entry.Value, pawn.Handle, team.Key, Position(pawn.AbsOrigin!));
-                if (studio.ApplyHabits && studio.Allows("Spawn"))
+                if (RecordedMovement && studio.Allows("Spawn"))
                     job.Sample = routes.AtSpawn(team.Key, job.Spawn);
                 openings.Add(entry.Key, job);
             }
@@ -186,7 +190,7 @@ public sealed partial class BotCrosshair
     {
         state.OpeningWaiting = false;
         state.OpeningQuiet = false;
-        if (!studio.Allows("Plans") || openingStarted == 0 || state.OpeningEnded) return false;
+        if (!StudioOpening || openingStarted == 0 || state.OpeningEnded) return false;
         if (openings.TryGetValue(slot, out var assigned) && assigned.Pawn != state.Pawn)
             assigned = null;
         if (now - openingStarted >= (assigned?.Route.Timeout ?? DustOpenings.Duration) && (assigned == null || now >= assigned.HoldUntil) || assigned?.Finished == true || planted)
@@ -284,10 +288,9 @@ public sealed partial class BotCrosshair
                     return false;
                 }
             }
-            // Reuse the current navigation path until a waypoint changes, the
-            // engine replaces the destination, or movement actually stalls.
-            bool goalChanged = Vector3.DistanceSquared(Position(bot.GoalPosition),target)>130*130;
-            if (!bot.IsOpeningDoor && now >= assigned.NextRequest && (targetChanged || goalChanged || needsRecovery))
+            // GoalPosition can be the next corner on the native path. Let the
+            // engine reach that corner before issuing a new destination.
+            if (!bot.IsOpeningDoor && now >= assigned.NextRequest && (targetChanged || needsRecovery))
             {
                 assigned.NextRequest = now + 0.75f;
                 bool moved = OrderMove(bot,target);

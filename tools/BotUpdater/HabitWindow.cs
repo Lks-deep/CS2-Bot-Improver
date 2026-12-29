@@ -15,6 +15,7 @@ namespace BotUpdater
         private readonly string folder, settingsPath;
         private readonly ComboBox clips = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly CheckBox record = new CheckBox { Text = "自动录制我的游戏操作" }, apply = new CheckBox { Text = "允许人机学习录制内容" };
+        private readonly CheckBox freeze = new CheckBox { Text = "录制并复刻我的准备动作" };
         private readonly TrackBar timeline = new TrackBar { TickStyle = TickStyle.None };
         private readonly Panel plot = new StudioCard();
         private readonly Label detail = StudioTheme.Label("",10);
@@ -44,16 +45,17 @@ namespace BotUpdater
             ForeColor = StudioTheme.Text;
             var stack = new StudioStack();
             Controls.Add(stack);
-            var settings = stack.AddSection("录制与学习", "录制你的按键、走位和视角；打开学习后，后续对局中符合条件的人机会尝试模仿。", 108);
+            var settings = stack.AddSection("录制与学习", "录制走位和视角。准备动作单独录，只在下一回合的倒计时里模仿。", 144);
             var saved = StudioSettings.Load(settingsPath);
-            record.Checked = saved.RecordHabits; apply.Checked = saved.ApplyHabits;
+            record.Checked = saved.RecordHabits; apply.Checked = saved.ApplyHabits; freeze.Checked = saved.FreezeHabits;
             StudioTheme.Put(settings,record,18,68,220,30); StudioTheme.Put(settings,apply,249,68,231,30);
+            StudioTheme.Put(settings,freeze,18,102,260,30);
             Button save = null;
             save = AddButton(settings,"保存开关",0,66,112,delegate {
                 if (!File.Exists(Path.Combine(game,"gameinfo.gi"))) { MessageBox.Show(this,"请先在主界面选择 CS2 游戏目录。"); return; }
                 try {
                     var value = StudioSettings.Load(settingsPath);
-                    value.RecordHabits = record.Checked; value.ApplyHabits = apply.Checked;
+                    value.RecordHabits = record.Checked; value.ApplyHabits = apply.Checked; value.FreezeHabits = freeze.Checked;
                     StudioSettings.SaveFile(settingsPath,StudioSettings.Serialize(value));
                     detail.Text = "已保存，下回合载入。";
                     save.Text = "已保存";
@@ -61,6 +63,7 @@ namespace BotUpdater
             },true);
             record.CheckedChanged += delegate { save.Text = "保存开关"; };
             apply.CheckedChanged += delegate { save.Text = "保存开关"; };
+            freeze.CheckedChanged += delegate { save.Text = "保存开关"; };
             StudioTheme.Stretch(settings,w => save.Left = w - 130);
             var library = stack.AddSection("录制片段", "", 145);
             StudioTheme.Put(library,libraryNotice,18,45,350,21);

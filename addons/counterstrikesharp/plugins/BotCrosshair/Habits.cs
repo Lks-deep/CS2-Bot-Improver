@@ -41,6 +41,7 @@ public sealed partial class BotCrosshair
             cmd.ReplyToCommand($"学习录制 {(captureOverride ?? studio.RecordHabits ? "已开启" : "已关闭")}，{(captureSlot >= 0 ? "正在录制" : "等待存活的正式回合")}。");
             cmd.ReplyToCommand($"自动模仿 {(studio.ApplyHabits ? "已开启" : "已关闭")}，本图可用出生片段 {routes.OpeningCount}，实际开始 {spawnStarts} 次，跟随 {spawnTicks} 帧；普通路段 {routeStarts} 次 / {routeTicks} 帧。");
             cmd.ReplyToCommand($"沿途准心学习：匹配 {learnedViewMatches} 次，实际提交 {learnedViewTicks} 帧。");
+            cmd.ReplyToCommand($"准备动作录制与复刻 {(studio.FreezeHabits?"已开启":"已关闭")}，本次保存 {freezeCaptures} 段，BOT 复刻 {freezeReplayStarts} 次 / {freezeReplayTicks} 帧。");
             foreach (var pair in states.Where(x => x.Value.Follow != null))
             {
                 var run = pair.Value.Follow!;

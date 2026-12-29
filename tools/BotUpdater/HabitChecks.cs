@@ -52,6 +52,22 @@ internal static class HabitChecks
             StudioSettings.SaveFile(config, "{}");
             var old = StudioSettings.Load(config);
             Check(old.Allows("Crouch") && old.Warmup,"Old settings retain freeze actions");
+            Check(old.Value("OpeningSource")==0 && old.Value("FreezeSweepScale")==100 && !old.FreezeHabits,
+                "Older settings use native openings and preserve the previous sweep amplitude");
+            var preparation=Enumerable.Range(0,512).Select(i=>new FreezeRecording.Frame(i/64f,0,
+                i is >= 128 and < 200 ? 55 : 0,i is >= 155 and < 197 ? 3 : 2,
+                i is >= 162 and < 190,false)).ToArray();
+            var take=FreezeRecording.Trim(2,-1015,-808,116,preparation);
+            Check(take is { } && take.Delay>1.7f && take.Duration<1.7f &&
+                take.Frames.Any(f=>f.Weapon==3 && f.Duck) && take.Frames[^1].Yaw==0,
+                "Freeze recording trims idle time and retains the angle, crouch and weapon changes");
+            string freeze=Path.Combine(folder,"freeze");
+            Directory.CreateDirectory(freeze);
+            File.WriteAllText(Path.Combine(freeze,"de_dust2_2_fixture.json"),JsonSerializer.Serialize(take));
+            Check(FreezeRecording.Latest(freeze,"de_dust2",2,12)?.Frames.Length==take!.Frames.Length &&
+                FreezeRecording.Latest(freeze,"de_dust2",3,12)==null && FreezeRecording.Latest(freeze,"de_nuke",2,12)==null &&
+                FreezeRecording.Latest(freeze,"de_dust2",2,0.5f)==null,
+                "Freeze playback uses a matching map and team and fits before departure");
             old.RemovedRules.Add("Crouch");
             old.RemovedRules.Add("Rotate");
             StudioSettings.SaveFile(config,StudioSettings.Serialize(old));

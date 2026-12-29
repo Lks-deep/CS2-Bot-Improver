@@ -44,6 +44,7 @@ namespace BotStudio
         public Loadout LocalPlayer { get; set; }
         public bool RecordHabits { get; set; }
         public bool ApplyHabits { get; set; }
+        public bool FreezeHabits { get; set; }
         public bool LocalPlayerSkins { get; set; }
         public Dictionary<string, Loadout> Profiles { get; set; }
         public Dictionary<string, int> Tuning { get; set; }

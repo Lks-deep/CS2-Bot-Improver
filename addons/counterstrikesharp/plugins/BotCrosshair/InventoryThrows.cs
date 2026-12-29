@@ -18,7 +18,7 @@ public sealed partial class BotCrosshair
 
     private bool QueueInventoryThrow(int slot, string kind, Vector3 origin, Vector3 velocity)
     {
-        if (!enabled || frozen || !mapReady || controller == null || !states.TryGetValue(slot, out var s) ||
+        if (!enabled || frozen || !mapReady || NativeRollout(Server.CurrentTime) || controller == null || !states.TryGetValue(slot, out var s) ||
             s.FlashStart > 0 || s.Follow != null || !CanReceiveOrder(slot) ||
             Utilities.GetPlayerFromSlot(slot) is not { } player || !EligibleBot(player) ||
             player.PlayerPawn.Value is not { IsDefusing: false, WeaponServices: { } inventory, AbsOrigin: { } feet } pawn ||

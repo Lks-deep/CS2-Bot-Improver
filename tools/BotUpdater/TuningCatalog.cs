@@ -38,6 +38,8 @@ namespace BotStudio
             new TuningParameter("PreAimSpeed", Combat, "排点时准心移动有多快", "°/s", 35, 250, 112, 1, "从一个预瞄位置转到下一个位置的速度。调高转得更快；调低转得更慢、更顺。"),
             new TuningParameter("PreAimCone", Combat, "预瞄找点的角度范围", "°", 18, 75, 44, 1, "调高：可以寻找离当前准心更远的角度。调低：主要看眼前的路口，减少突然转头。"),
             new TuningParameter("AimMode", Combat, "原版人机瞄身体哪里", "", 0, 2, 0, 1, "原版人机可用混合、优先头部或优先躯干。Studio 接敌瞄点由上面的瞄头概率决定。"),
+            new TuningParameter("OpeningSource", Tactics, "沙二开局路线由谁决定", "", 0, 2, 0, 1, "默认沿用原作者的开局路线。也可选 Studio 分路；选第三项才会让匹配到的录制接管出生后的走位。"),
+            new TuningParameter("FreezeSweepScale", Tactics, "准备期视角晃动幅度", "%", 25, 250, 100, 5, "100% 是上一版的幅度。可调到 150% 或更高，只影响自动扫视和点头。你自己的录制按原幅度复刻。"),
             new TuningParameter("Aggression", Tactics, "打得大胆还是保守", "%", 0, 100, 44, 1, "调高：更倾向快攻和争抢 A 大。调低：更倾向先控图、等信息再进攻；每回合还会考虑其他条件。"),
             new TuningParameter("Teamwork", Tactics, "有多愿意和队友配合", "%", 0, 100, 90, 1, "调高：原版人机更倾向和队友共同行动。调低：更容易按照自己的判断行动。"),
             new TuningParameter("OpeningHold", Tactics, "保守打法先架多久", "ms", 600, 6000, 2800, 50, "保守战术到交汇口后等待多长时间。调高会留更多观察时间，调低会更早继续推进。"),
@@ -80,6 +82,7 @@ namespace BotStudio
             if (entry.Key == "SprayChance") return value + "% · 单点 " + (100 - value) + "%";
             if (entry.Key == "AimMode") return new[] { "混合", "头部", "躯干" }[entry.Clamp(value)];
             if (entry.Key == "UtilityMode") return new[] { "关闭", "较少", "正常", "较多", "最高" }[entry.Clamp(value)];
+            if (entry.Key == "OpeningSource") return new[] { "原作者路线", "Studio 分路", "Studio 分路＋录制路线" }[entry.Clamp(value)];
             if (entry.Key == "AimFocusInitial") return (value / 100.0).ToString("0.00", CultureInfo.InvariantCulture) + "°";
             if (entry.Unit == "ms") return (value / 1000.0).ToString("0.###", CultureInfo.InvariantCulture) + " 秒";
             return value.ToString() + (entry.Unit.Length > 0 ? " " + entry.Unit : "");

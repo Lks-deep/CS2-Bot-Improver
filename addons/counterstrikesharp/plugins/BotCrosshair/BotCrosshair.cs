@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.20.1";
+    public override string ModuleVersion => "2.21.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -167,6 +167,7 @@ public sealed partial class BotCrosshair : BasePlugin
         });
         RegisterEventHandler<EventRoundFreezeEnd>((_, _) =>
         {
+            SaveFreezeCapture();
             // Release countdown input without discarding the route assignments
             // used for the last-three-seconds facing decision.
             foreach (var pair in states)
@@ -382,8 +383,11 @@ public sealed partial class BotCrosshair : BasePlugin
             if (freezeStart <= 0) return;
             ChoosePlans();
             RunEconomyCheck(now);
-            if (studio.Warmup && Utilities.GetGameRules() is { FreezePeriod:true, WarmupPeriod:false } rules)
-                TickFreeze(now,rules);
+            if (Utilities.GetGameRules() is { FreezePeriod:true, WarmupPeriod:false } rules)
+            {
+                CaptureFreezeFrame(now,rules);
+                if (studio.Warmup) TickFreeze(now,rules);
+            }
             return;
         }
         if (openingPending) CaptureOpening();
@@ -453,6 +457,7 @@ public sealed partial class BotCrosshair : BasePlugin
         int tick = Server.TickCount;
         float dt = Math.Clamp((tick - state.LastTick) * Server.TickInterval, 0f, 0.032f);
         state.LastTick = tick;
+        if (NativeRollout(now)) return;
         if (state.Action == Spin && ContinueContactSpin(slot,state,pawn,bot,now)) return;
         if (AdvanceInventoryThrow(slot,state,pawn,bot,now,dt)) return;
         Vector3 pos = Position(origin);
@@ -616,7 +621,7 @@ public sealed partial class BotCrosshair : BasePlugin
         }
         if (state.Follow != null && (danger || rotationTravel || state.OpeningWaiting || planted || orderFocus.HasValue)) LeaveRoute(slot,state);
         if (UpdateLongFlash(slot, state, pawn, bot, pos, now, dt, speed, grounded, danger, TraceTo)) return;
-        if (studio.Allows("Route") && studio.ApplyHabits && !danger && !rotationTravel && !sprint && !state.OpeningQuiet && !state.OpeningWaiting && !planted &&
+        if (studio.Allows("Route") && RecordedMovement && !danger && !rotationTravel && !sprint && !state.OpeningQuiet && !state.OpeningWaiting && !planted &&
             !orderFocus.HasValue && (!bot.IsOpeningDoor || state.Follow!=null) && state.Action==0 && state.FlashStart==0 &&
             FollowRoute(slot,state,pawn,bot,pos,Position(bot.GoalPosition),weapon.AttributeManager.Item.ItemDefinitionIndex,now,dt)) return;
         if (state.Follow!=null) LeaveRoute(slot,state);

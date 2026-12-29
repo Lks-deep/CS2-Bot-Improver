@@ -51,6 +51,7 @@ public sealed partial class BotCrosshair
             AimFocusInterval = Seconds("AimFocusInterval"),
             VoicePitch = studio.Value("VoicePitch")
         };
+        if (!StudioOpening) patch.Fields &= ~(BotProfileFields.Aggression | BotProfileFields.Teamwork);
         if (controller!.SetBotProfile(slot, in patch)) nativeTuned++;
         else nativeRejected++;
     }

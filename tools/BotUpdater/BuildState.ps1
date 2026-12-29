@@ -1,6 +1,6 @@
 param($Metadata, $Options, [string]$Output)
 
-# Preserve the upstream combat and map support while leaving air motion, spacing and stuck recovery to the engine.
+# Preserve the upstream combat, map support and navigation retries.
 $source='addons/counterstrikesharp/plugins/BotState'
 $trees=@([Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText('global using System; global using System.Collections.Generic; global using System.Linq; global using System.IO; global using System.Threading.Tasks;'))
 function Remove-Block($text,$start,$end) {
@@ -13,7 +13,7 @@ foreach($file in Get-ChildItem $source -Filter '*.cs') {
     $s=[IO.File]::ReadAllText($file.FullName)
     $remove = switch($file.Name) {
         'BotState.Lifecycle.cs' { '        InstallBotBlindHook();','        RegisterEventHandler<EventPlayerBlind>(OnPlayerBlind);' }
-        'BotState.Tick.cs' { '        ProcessFlashbangAvoidance();','            RecoverStuckBot(player, pawn, bot, idx, now, curIsAttacking);' }
+        'BotState.Tick.cs' { '        ProcessFlashbangAvoidance();' }
     }
     foreach($line in $remove) {
         if(!$s.Contains($line)) {throw "Smarter-Bot source changed at $line"}
@@ -21,6 +21,9 @@ foreach($file in Get-ChildItem $source -Filter '*.cs') {
     }
     if($file.Name -eq 'BotState.Movement.cs') {
         $s=Remove-Block $s '        // Jump Crouch Forward/Backward' '        _prevInAir[idx] = inAir;'
+        $s=Remove-Block $s '            ref float jumpTimestamp' '            // Manual Stuck State'
+        $s=Remove-Block $s '                int jumpCount' '                CountdownTimer repathTimer'
+        $s=$s.Replace('                    ResetLookAroundForBot(player);','')
     }
     if($file.Name -eq 'BotState.Behavior.cs') {
         $s=Remove-Block $s '        // Always dodge' '        // Teammate Stuck Fix'
@@ -31,6 +34,12 @@ foreach($file in Get-ChildItem $source -Filter '*.cs') {
         $s=Remove-Block $s '        //Test Alert!' '        // Cancel Crouch After Attack'
     }
     if($file.Name -eq 'BotState.Tick.cs') { $s=$s.Replace('if (pawn == null || !pawn.IsValid)','if (pawn == null || !pawn.IsValid || pawn.BlindUntilTime > Server.CurrentTime)') }
+    if($file.Name -eq 'BotState.Tick.cs') {
+        $call='            RecoverStuckBot(player, pawn, bot, idx, now, curIsAttacking);'
+        $s=$s.Replace($call, '            if (player.PawnIsAlive && liveRound)' + "`r`n    " + $call)
+        $s=$s.Replace('        ExpireReveals(Server.CurrentTime);','        ExpireReveals(Server.CurrentTime);' +
+            "`r`n        bool liveRound = Utilities.GetGameRules() is { FreezePeriod: false, WarmupPeriod: false };")
+    }
     $trees += [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($s,$null,$file.Name)
 }
 $compile=[Microsoft.CodeAnalysis.CSharp.CSharpCompilation]::Create('BotState',[Microsoft.CodeAnalysis.SyntaxTree[]]$trees,$Metadata,$Options)
