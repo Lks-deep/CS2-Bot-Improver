@@ -258,7 +258,7 @@ namespace BotUpdater
             AddParameter(combat, "AimMode", aim, 49);
             AddParameter(combat, "UtilityMode", utility, 111);
 
-            var drops = stack.AddSection("按键发刀", "在离线房按绑定键，选中的刀会掉在你身边。适合试玩不同刀型或发给朋友。", 308);
+            var drops = stack.AddSection("按键发刀", "在离线房按绑定键，选中的刀会出现在准星指向的前方。适合试玩不同刀型或发给朋友。", 308);
             key.Items.AddRange(ItemKeys.Cast<object>().ToArray());
             StudioTheme.Put(drops, StudioTheme.Label("发刀按键", 10, true), 18, 76, 100, 30);
             StudioTheme.Put(drops, key, 118, 75, 123, 29);
