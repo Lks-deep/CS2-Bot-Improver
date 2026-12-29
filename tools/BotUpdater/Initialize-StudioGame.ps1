@@ -42,7 +42,7 @@ if (!$BasePackage) {
             $_.Name -match '^\d+\.\d+\.\d+$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'release.json'))
         } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
         if ($manifest) {
-            $original = (Get-Content -LiteralPath (Join-Path $manifest.FullName 'release.json') -Raw | ConvertFrom-Json).Original
+            $original = (Get-Content -LiteralPath (Join-Path $manifest.FullName 'release.json') -Raw -Encoding UTF8 | ConvertFrom-Json).Original
             foreach ($file in $original.PSObject.Properties) {
                 $path = Join-Path (Join-Path $source 'csgo') $file.Name
                 if (!$file.Value) {
