@@ -233,9 +233,9 @@ namespace BotUpdater
                 keys[i].BackColor=held?StudioTheme.Accent:StudioTheme.Control;
                 keys[i].ForeColor=held?StudioTheme.Canvas:StudioTheme.Text;
             }
-            detail.Text=f==null?"开启录制后打一个本地回合，点击刷新片段。":
-                string.Format("{0:F2} 秒    移动速度 {1:F0} 地图单位/秒    武器 #{2}\n视角上下 {3:F1}°    左右朝向 {4:F1}°    鼠标移动量 {5}",
-                f.Time,f.Speed,f.Gun,f.Pitch,f.Yaw,f.Mouse?string.Format("({0}, {1})",f.DX,f.DY):"本帧未提供");
+            detail.Text=f==null?StudioLocale.Display("开启录制后打一个本地回合，点击刷新片段。"):
+                string.Format(StudioLocale.Display("{0:F2} 秒    移动速度 {1:F0} 地图单位/秒    武器 #{2}\n视角上下 {3:F1}°    左右朝向 {4:F1}°    鼠标移动量 {5}"),
+                f.Time,f.Speed,f.Gun,f.Pitch,f.Yaw,f.Mouse?string.Format("({0}, {1})",f.DX,f.DY):StudioLocale.Display("本帧未提供"));
             plot.Invalidate();
         }
         private void Draw(object sender,PaintEventArgs ev)

@@ -43,6 +43,13 @@ namespace BotUpdater
     internal static class StudioLocale
     {
         internal static bool Traditional;
+        internal static bool English;
+
+        internal static void Configure(string language)
+        {
+            Traditional = language == "tchinese";
+            English = language == "english";
+        }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         private static extern int LCMapStringEx(string locale, uint flags, string original, int length,
@@ -50,7 +57,13 @@ namespace BotUpdater
 
         internal static string Display(string text)
         {
-            if (!Traditional || string.IsNullOrEmpty(text)) return text;
+            if (string.IsNullOrEmpty(text)) return text;
+            if (English)
+            {
+                string translated;
+                return StudioEnglish.TryTranslate(text, out translated) ? translated : text;
+            }
+            if (!Traditional) return text;
             var output = new StringBuilder(text.Length * 2 + 1);
             return LCMapStringEx("zh-CN", 0x04000000, text, -1, output, output.Capacity,
                 IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) > 0 ? output.ToString() : text;
@@ -58,7 +71,7 @@ namespace BotUpdater
 
         internal static void Bind(Control control)
         {
-            if (!Traditional || (!(control is Label) && !(control is ButtonBase) && !(control is TabPage))) return;
+            if ((!Traditional && !English) || (!(control is Label) && !(control is ButtonBase) && !(control is TabPage))) return;
             bool updating = false;
             EventHandler apply = delegate
             {

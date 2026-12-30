@@ -15,26 +15,26 @@ namespace BotUpdater
         internal StudioLanguagePage(string path, Action matchRules, Action botRules)
         {
             var value = StudioLanguage.Load(path);
-            var card = AddSection("语言", "软件界面下次打开时换语言。游戏语言只用于从 Studio 启动的独立 CS2。", 225);
+            var card = AddSection("语言", "软件界面下次打开时换语言。游戏语言只用于从 Studio 启动的独立 CS2。", 268);
             var display = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-            display.Items.AddRange(new object[] { "简体中文", "繁體中文" });
-            display.SelectedIndex = value.Interface == "tchinese" ? 1 : 0;
+            display.Items.AddRange(new object[] { "简体中文", "繁體中文", "English" });
+            display.SelectedIndex = value.Interface == "tchinese" ? 1 : value.Interface == "english" ? 2 : 0;
             var game = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FormattingEnabled = true };
             game.Items.AddRange(StudioLanguage.GameNames.Cast<object>().ToArray());
             game.SelectedIndex = Math.Max(0, Array.IndexOf(StudioLanguage.GameCodes, value.Game));
-            StudioTheme.Put(card, StudioTheme.Label("软件界面", 10, true), 18, 75, 150, 28);
-            StudioTheme.Put(card, display, 190, 75, 260, 30);
-            StudioTheme.Put(card, StudioTheme.Label("游戏菜单和文字", 10, true), 18, 117, 165, 28);
-            StudioTheme.Put(card, game, 190, 117, 260, 30);
+            StudioTheme.Put(card, StudioTheme.Label("软件界面", 10, true), 18, 98, 150, 28);
+            StudioTheme.Put(card, display, 190, 96, 260, 30);
+            StudioTheme.Put(card, StudioTheme.Label("游戏菜单和文字", 10, true), 18, 141, 165, 28);
+            StudioTheme.Put(card, game, 190, 139, 260, 30);
             var save = StudioTheme.Button("保存语言", true);
             var note = StudioTheme.Help("");
-            StudioTheme.Put(card, save, 18, 169, 128, 36);
-            StudioTheme.Put(card, note, 164, 177, 285, 38);
+            StudioTheme.Put(card, save, 18, 190, 128, 36);
+            StudioTheme.Put(card, note, 164, 196, 285, 42);
             save.Click += delegate
             {
                 try
                 {
-                    value.Interface = display.SelectedIndex == 1 ? "tchinese" : "schinese";
+                    value.Interface = display.SelectedIndex == 2 ? "english" : display.SelectedIndex == 1 ? "tchinese" : "schinese";
                     value.Game = StudioLanguage.GameCodes[game.SelectedIndex];
                     value.Save(path);
                     note.Text = "已保存。下次打开软件或启动独立游戏时生效。";
@@ -42,11 +42,11 @@ namespace BotUpdater
                 catch (Exception ex) { StudioLocale.Message(this, ex.Message, "语言保存失败"); }
             };
 
-            var rules = AddSection("规则", "对局规则适用于房间里的所有人。人机行为规则只控制 Studio 给人机加的动作。", 140);
+            var rules = AddSection("规则", "对局规则适用于房间里的所有人。人机行为规则只控制 Studio 给人机加的动作。", 156);
             var match = StudioTheme.Button("对局规则");
             var bots = StudioTheme.Button("人机行为规则");
-            StudioTheme.Put(rules, match, 18, 83, 142, 36);
-            StudioTheme.Put(rules, bots, 172, 83, 160, 36);
+            StudioTheme.Put(rules, match, 18, 98, 142, 36);
+            StudioTheme.Put(rules, bots, 172, 98, 160, 36);
             match.Click += delegate { matchRules(); };
             bots.Click += delegate { botRules(); };
         }

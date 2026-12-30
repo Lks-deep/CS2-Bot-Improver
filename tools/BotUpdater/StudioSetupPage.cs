@@ -18,13 +18,13 @@ namespace BotUpdater
         {
             root = appDirectory;
             running = isRunning;
-            var install = AddSection("第一次安装", "需要 Windows 版 Steam、已装好的 CS2 和原作者 v1.4.10 基础 ZIP。另备足和 Steam 里的 CS2 相近的可用空间。", 254);
-            StudioTheme.Put(install, StudioTheme.Help("1. 在 Steam 里对 CS2 点「管理 → 浏览本地文件」，记住里面的 game 文件夹。"), 18, 85, 525, 28);
-            StudioTheme.Put(install, StudioTheme.Help("2. 从原作者的发布页下载 CS2BotImprover.zip。一直保留 ZIP，创建副本时选它。"), 18, 115, 525, 29);
-            StudioTheme.Put(install, StudioTheme.Help("3. 点创建并选择 Steam 的 game 文件夹与 ZIP。复制完成后到「对局控制」更新并启动。"), 18, 146, 525, 32);
+            var install = AddSection("第一次安装", "需要 Windows 版 Steam、已装好的 CS2 和原作者 v1.4.10 基础 ZIP。另备足和 Steam 里的 CS2 相近的可用空间。", 268);
+            StudioTheme.Put(install, StudioTheme.Help("1. 在 Steam 里对 CS2 点「管理 → 浏览本地文件」，记住里面的 game 文件夹。"), 18, 98, 525, 30);
+            StudioTheme.Put(install, StudioTheme.Help("2. 从原作者的发布页下载 CS2BotImprover.zip。一直保留 ZIP，创建副本时选它。"), 18, 132, 525, 30);
+            StudioTheme.Put(install, StudioTheme.Help("3. 点创建并选择 Steam 的 game 文件夹与 ZIP。复制完成后到「对局控制」更新并启动。"), 18, 166, 525, 34);
             var baseline = StudioTheme.Button("下载原版基础包");
-            StudioTheme.Put(install, baseline, 18, 193, 148, 37);
-            StudioTheme.Put(install, create, 177, 193, 192, 37);
+            StudioTheme.Put(install, baseline, 18, 211, 148, 37);
+            StudioTheme.Put(install, create, 177, 211, 192, 37);
             baseline.Click += delegate { Open("https://github.com/ed0ard/CS2-Bot-Improver/releases/tag/v1.4.10"); };
             create.Click += delegate { CreateCopy(); };
 

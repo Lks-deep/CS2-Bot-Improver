@@ -100,13 +100,13 @@ namespace BotUpdater
             Controls.Add(filters);
             freeze.Checked = settings.Warmup;
             freeze.Text = "开局准备期小动作";
-            StudioTheme.Put(filters,freeze,18,10,211,31);
+            StudioTheme.Put(filters,freeze,18,10,212,31);
             category.DropDownStyle = ComboBoxStyle.DropDownList;
             category.Items.Add("全部规则");
             foreach (var group in Rules.Select(r=>r.Group).Distinct()) category.Items.Add(group);
             category.SelectedIndex = 0;
-            StudioTheme.Put(filters, category,218,12,149,30);
-            StudioTheme.Put(filters,removed,380,10,122,32);
+            StudioTheme.Put(filters, category,242,12,149,30);
+            StudioTheme.Put(filters,removed,404,10,122,32);
             count.ForeColor = StudioTheme.Muted;
             count.TextAlign = ContentAlignment.MiddleRight;
             StudioTheme.Put(filters,count,0,10,110,32);
@@ -254,7 +254,9 @@ namespace BotUpdater
                 {
                     if (rows.SelectedItems.Count==0) return;
                     var rule=(Rule)rows.SelectedItems[0].Tag;
-                    if (!removed.Checked && StudioLocale.Message(this,rule.Detail+"\n\n删除「"+rule.Name+"」？可在已删除中恢复。","人机行为规则",
+                    string removePrompt = StudioLocale.Display(rule.Detail) + "\n\n" +
+                        StudioLocale.Display("删除「") + StudioLocale.Display(rule.Name) + StudioLocale.Display("」？可在已删除中恢复。");
+                    if (!removed.Checked && StudioLocale.Message(this,removePrompt,"人机行为规则",
                         MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
                     if (removed.Checked) current.RemovedRules.RemoveAll(k=>k==rule.Key);
                     else if (current.Allows(rule.Key)) current.RemovedRules.Add(rule.Key);

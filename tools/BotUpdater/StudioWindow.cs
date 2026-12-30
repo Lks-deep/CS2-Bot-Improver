@@ -14,8 +14,8 @@ using Timer = System.Windows.Forms.Timer;
 [assembly: System.Reflection.AssemblyTitle("CS2 Bot Studio 2.0")]
 [assembly: System.Reflection.AssemblyProduct("CS2 Bot Studio")]
 [assembly: System.Reflection.AssemblyCompany("Lks-deep")]
-[assembly: System.Reflection.AssemblyVersion("2.27.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.27.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.28.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.28.0.0")]
 
 namespace BotUpdater
 {
@@ -72,10 +72,11 @@ namespace BotUpdater
                 Application.SetCompatibleTextRenderingDefault(false);
                 try
                 {
-                    StudioLocale.Traditional = StudioLanguage.Load(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
-                        "studio-language.json")).Interface == "tchinese";
+                    StudioLocale.Configure(StudioLanguage.Load(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                        "studio-language.json")).Interface);
                 }
                 catch (Exception ex) { StudioLocale.Message(ex.Message, "读取语言设置失败"); }
+                StudioTheme.InstallWheelGuard();
                 Application.Run(new StudioWindow());
             }
         }
@@ -405,7 +406,7 @@ namespace BotUpdater
         {
             foreach (var metric in overview)
                 metric.Value.Text = metric.Key == "SprayChance" ? value.Value(metric.Key) + "%" :
-                    TuningCatalog.Display(Parameter(metric.Key), value.Value(metric.Key));
+                    StudioLocale.Display(TuningCatalog.Display(Parameter(metric.Key), value.Value(metric.Key)));
         }
 
         private void SaveTuning()

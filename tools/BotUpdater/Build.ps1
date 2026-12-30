@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)] [string]$Game,
     [string]$Controller = 'build/controller/unpacked',
     [switch]$StageOnly,
@@ -85,8 +85,10 @@ if ($ReuseStudio) {
 } else {
     & "$PSScriptRoot/BuildStudio.ps1" -App $app -Executable $StudioExe
 }
-node "$PSScriptRoot/catalog-labels.cjs" $Game "$app/catalog-labels.json"
-if ($LASTEXITCODE) { throw '饰品名称目录生成失败。' }
+node "$PSScriptRoot/catalog-labels.cjs" $Game "$app/catalog-labels.json" schinese
+if ($LASTEXITCODE) { throw '中文饰品名称目录生成失败。' }
+node "$PSScriptRoot/catalog-labels.cjs" $Game "$app/catalog-labels-en.json" english
+if ($LASTEXITCODE) { throw '英文饰品名称目录生成失败。' }
 Copy-Item 'addons/BotController/LICENSE.AGPL3' "$release/BotController-LICENSE.txt"
 Copy-Item 'addons/counterstrikesharp/plugins/BotRandomizer/LICENSE' "$release/BotRandomizer-LICENSE.txt"
 $manifest = @{ Version = $version; Notes = $Notes; Files = $hashes; Original = $original } | ConvertTo-Json

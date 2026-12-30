@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 
 namespace BotUpdater
@@ -17,6 +18,14 @@ namespace BotUpdater
         internal static readonly Color Muted = Color.FromArgb(164, 174, 186);
         internal static readonly Color Accent = Color.FromArgb(190, 235, 133);
         internal static readonly Color Alert = Color.FromArgb(247, 188, 111);
+
+        private static bool wheelInstalled;
+        internal static void InstallWheelGuard()
+        {
+            if (wheelInstalled) return;
+            wheelInstalled = true;
+            Application.AddMessageFilter(new StudioWheelGuard());
+        }
 
         internal static Font Type(float size, FontStyle style = FontStyle.Regular)
         {
@@ -49,6 +58,10 @@ namespace BotUpdater
 
         internal static void StyleInput(Control control)
         {
+            var label = control as Label;
+            if (label != null) label.UseMnemonic = false;
+            var button = control as ButtonBase;
+            if (button != null) button.UseMnemonic = false;
             StudioLocale.Bind(control);
             if (control is ComboBox || control is TextBox || control is ListBox || control is NumericUpDown)
             {
@@ -125,6 +138,26 @@ namespace BotUpdater
         }
     }
 
+    // A closed combo box changes its selection when the wheel passes over it. Capture
+    // those wheel messages before WinForms turns them into a value change or a page scroll.
+    internal sealed class StudioWheelGuard : IMessageFilter
+    {
+        private const int WmMouseWheel = 0x020A;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+
+        public bool PreFilterMessage(ref Message message)
+        {
+            if (message.Msg != WmMouseWheel) return false;
+            for (Control control = Control.FromHandle(message.HWnd); control != null; control = control.Parent)
+                if (control is ComboBox) return true;
+            var name = new StringBuilder(32);
+            return GetClassName(message.HWnd, name, name.Capacity) > 0 &&
+                name.ToString() == "ComboLBox";
+        }
+    }
+
     // All settings sections use the same single-column scrolling layout.
     internal class StudioStack : Panel
     {
@@ -136,7 +169,18 @@ namespace BotUpdater
             BackColor = StudioTheme.Canvas;
             StudioTheme.UseDarkChrome(this);
             Resize += delegate { Fit(); };
-            VisibleChanged += delegate { if (Visible) Fit(); };
+            VisibleChanged += delegate
+            {
+                if (!Visible) return;
+                Fit();
+                if (IsHandleCreated) BeginInvoke(new Action(Fit));
+            };
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            if (Visible && !fitting) Fit();
         }
 
         internal StudioCard AddSection(string title, string description, int height)

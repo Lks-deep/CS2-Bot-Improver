@@ -18,6 +18,36 @@ namespace BotUpdater
             {517,"系绳匕首"},{518,"求生匕首"},{519,"熊刀"},{520,"折刀"},{521,"流浪者匕首"},{522,"短剑"},
             {523,"锯齿爪刀"},{525,"骷髅匕首"},{526,"廓尔喀刀"}
         };
+        private static readonly IReadOnlyDictionary<string, string> WeaponNames = new Dictionary<string, string> {
+            {"deagle","沙漠之鹰"},{"elite","双持贝瑞塔"},{"fiveseven","五七手枪"},{"glock","格洛克 18 型"},
+            {"ak47","AK-47"},{"aug","AUG"},{"awp","AWP"},{"famas","法玛斯"},{"g3sg1","G3SG1"},
+            {"galilar","加利尔 AR"},{"m249","M249"},{"m4a1","M4A4"},{"mac10","MAC-10"},{"p90","P90"},
+            {"mp5sd","MP5-SD"},{"ump45","UMP-45"},{"xm1014","XM1014"},{"bizon","PP-野牛"},{"mag7","MAG-7"},
+            {"negev","内格夫"},{"sawedoff","截短霰弹枪"},{"tec9","Tec-9"},{"taser","宙斯 X27"},{"hkp2000","P2000"},
+            {"mp7","MP7"},{"mp9","MP9"},{"nova","新星"},{"p250","P250"},{"scar20","SCAR-20"},
+            {"sg556","SG 553"},{"ssg08","SSG 08"},{"m4a1_silencer","M4A1 消音版"},{"usp_silencer","USP 消音版"},
+            {"cz75a","CZ75 自动手枪"},{"revolver","R8 左轮手枪"}
+        };
+        private static string WeaponLabel(string designerName)
+        {
+            string id = designerName.Replace("weapon_", "").ToLowerInvariant();
+            string name;
+            return StudioLocale.Display(WeaponNames.TryGetValue(id, out name) ? name : designerName.Replace("weapon_", "").ToUpperInvariant());
+        }
+        private static string RarityLabel(string rarity)
+        {
+            switch (rarity)
+            {
+                case "consumer": return StudioLocale.Display("消费级");
+                case "industrial": return StudioLocale.Display("工业级");
+                case "milSpec": return StudioLocale.Display("军规级");
+                case "restricted": return StudioLocale.Display("受限");
+                case "classified": return StudioLocale.Display("保密");
+                case "covert": return StudioLocale.Display("隐秘");
+                case "contraband": return StudioLocale.Display("违禁");
+                default: return rarity;
+            }
+        }
         private sealed class Option
         {
             public int Id;
@@ -74,7 +104,7 @@ namespace BotUpdater
         {
             object section, name;
             if (labels.TryGetValue(group, out section) && Row(section).TryGetValue(id.ToString(), out name))
-                return name.ToString() + "  #" + id;
+                return name.ToString();
             return fallback;
         }
         private static void FillAgents(ComboBox combo, Dictionary<string, object> labels, string team)
@@ -83,7 +113,7 @@ namespace BotUpdater
             combo.Items.Add(new Option(Loadout.None, NoneLabel));
             object section;
             if (labels.TryGetValue(team, out section))
-                foreach (var pair in Row(section)) combo.Items.Add(new Option(int.Parse(pair.Key), pair.Value + "  #" + pair.Key));
+                foreach (var pair in Row(section)) combo.Items.Add(new Option(int.Parse(pair.Key), pair.Value.ToString()));
         }
 
         public ProfilesWindow(string gameDirectory, Func<bool> isRunning, bool player = false)
@@ -93,7 +123,9 @@ namespace BotUpdater
             var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             var cat = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(game,
                 "addons/counterstrikesharp/plugins/BotRandomizer/cosmetic_catalog.json")));
-            var labelsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "catalog-labels.json");
+            var labelsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                StudioLocale.English ? "catalog-labels-en.json" : "catalog-labels.json");
+            if (!File.Exists(labelsPath)) labelsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "catalog-labels.json");
             var labels = File.Exists(labelsPath) ? json.Deserialize<Dictionary<string, object>>(File.ReadAllText(labelsPath)) :
                 new Dictionary<string, object>();
             var gloveNames = new Dictionary<int, string> {
@@ -101,16 +133,18 @@ namespace BotUpdater
                 {5032,"手部缠带"},{5033,"摩托手套"},{5034,"专业手套"},{5035,"九头蛇手套"}
             };
             knives = Rows(cat["knives"]).Select(row => new PaintGroup {
-                Item = new Option(Num(row,"defIndex"), KnifeNames[Num(row,"defIndex")]),
-                Paints = Rows(row["paints"]).Select(p => new Option(Num(p,"paintKit"), p["finish"] + "  #" + p["paintKit"])).ToList()
+                Item = new Option(Num(row,"defIndex"), StudioLocale.Display(KnifeNames[Num(row,"defIndex")])),
+                Paints = Rows(row["paints"]).Select(p => new Option(Num(p,"paintKit"),
+                    LabelFor(labels,"Paints",Num(p,"paintKit"),p["finish"].ToString()))).ToList()
             }).ToList();
             gloves = Rows(cat["gloves"]).GroupBy(r => Num(r,"defIndex")).Select(g => new PaintGroup {
-                Item = new Option(g.Key, gloveNames.ContainsKey(g.Key) ? gloveNames[g.Key] : "手套 " + g.Key),
+                Item = new Option(g.Key, StudioLocale.Display(gloveNames.ContainsKey(g.Key) ? gloveNames[g.Key] : "手套 " + g.Key)),
                 Paints = g.Select(p => new Option(Num(p,"paintKit"), LabelFor(labels,"Paints",Num(p,"paintKit"),"涂装 #" + p["paintKit"]))).ToList()
             }).ToList();
             weapons = Rows(cat["weapons"]).Select(row => new PaintGroup {
-                Item = new Option(Num(row,"defIndex"), row["designerName"].ToString().Replace("weapon_","").ToUpperInvariant()),
-                Paints = Rows(row["paints"]).Select(p => new Option(Num(p,"paintKit"), LabelFor(labels,"Paints",Num(p,"paintKit"),"涂装 #" + p["paintKit"]) + "  ·  " + p["rarity"])).ToList()
+                Item = new Option(Num(row,"defIndex"), WeaponLabel(row["designerName"].ToString())),
+                Paints = Rows(row["paints"]).Select(p => new Option(Num(p,"paintKit"),
+                    LabelFor(labels,"Paints",Num(p,"paintKit"),StudioLocale.Display("涂装")) + "  ·  " + RarityLabel(p["rarity"].ToString()))).ToList()
             }).OrderBy(g=>g.Item.Label).ToList();
             music = ((IEnumerable)cat["musicKits"]).Cast<object>().Select(Convert.ToInt32).ToList();
             stickerIds = new HashSet<int>(Rows(cat["stickerKits"]).Select(row => Num(row,"defIndex")));
@@ -127,7 +161,7 @@ namespace BotUpdater
             FillAgents(agentT,labels,"AgentT"); FillAgents(agentCT,labels,"AgentCT");
             charm.Items.Add(new Option(-1,"随机")); charm.Items.Add(new Option(0,"无（默认无挂件）"));
             foreach(int id in ((IEnumerable)cat["keychainDefinitions"]).Cast<object>().Select(Convert.ToInt32))
-                charm.Items.Add(new Option(id,"挂件 #"+id));
+                charm.Items.Add(new Option(id,LabelFor(labels,"Keychains",id,StudioLocale.Display("挂件"))));
             key.Items.AddRange(StudioSettings.Keys);
             defaultWeapons.CheckedChanged += delegate { if (editing != null) SelectWeaponPaint(); };
             weaponPaint.SelectedIndexChanged += delegate {
@@ -170,62 +204,62 @@ namespace BotUpdater
             Controls.Add(footer);
             if (playerMode)
             {
-                var playerCard = stack.AddSection("我的外观", "开启后，你进入 Studio 人机房会使用下方挑好的外观。", 104);
-                StudioTheme.Put(playerCard, playerSkins, 18, 68, 340, 27);
+                var playerCard = stack.AddSection("我的外观", "开启后，你进入 Studio 人机房会使用下方挑好的外观。", 138);
+                StudioTheme.Put(playerCard, playerSkins, 18, 96, 340, 27);
             }
             else
             {
-                var profileCard = stack.AddSection("为谁设置外观", "没有单独档案的人机使用全局外观。要给某个人机单独设置，请用他在游戏里的名字新建档案。", 150);
-                FieldPair(profileCard, 62, "正在编辑的档案", profiles, "新档案使用的人机名字", name,
+                var profileCard = stack.AddSection("为谁设置外观", "没有单独档案的人机使用全局外观。要给某个人机单独设置，请用他在游戏里的名字新建档案。", 204);
+                FieldPair(profileCard, 96, "正在编辑的档案", profiles, "新档案使用的人机名字", name,
                     "选择所有人机共用的外观，或选择一个名字单独编辑。",
                     "输入游戏里显示的人机名，比如 donk，再点新建档案。");
                 var add = StudioTheme.Button("新建档案");
                 var delete = StudioTheme.Button("删除档案");
-                StudioTheme.Put(profileCard, add, 0, 112, 110, 30);
-                StudioTheme.Put(profileCard, delete, 0, 112, 110, 30);
+                StudioTheme.Put(profileCard, add, 0, 158, 110, 32);
+                StudioTheme.Put(profileCard, delete, 0, 158, 110, 32);
                 add.Click += delegate { CreateProfile(); };
                 delete.Click += delegate { DeleteProfile(); };
                 StudioTheme.Stretch(profileCard, w => { delete.Left = w - 128; add.Left = w - 246; });
             }
 
             var appearance = stack.AddSection("刀、手套与角色外观",
-                "随机会从可用外观里抽选。无（游戏默认）使用 CS2 原有的样式。", playerMode ? 264 : 293);
-            FieldPair(appearance, 62, "刀的样式", knife, "刀的颜色和花纹", knifePaint,
+                "随机会从可用外观里抽选。无（游戏默认）使用 CS2 原有的样式。", playerMode ? 340 : 376);
+            FieldPair(appearance, 96, "刀的样式", knife, "刀的颜色和花纹", knifePaint,
                 "决定拿在手上的刀长什么样。", "先选刀的样式，再从该款刀可用的花纹里挑选。");
-            FieldPair(appearance, 112, "手套款式", glove, "手套的颜色和花纹", glovePaint,
+            FieldPair(appearance, 154, "手套款式", glove, "手套的颜色和花纹", glovePaint,
                 "决定手上戴哪款手套。", "先选手套款式，再从这款手套可用的花纹里挑选。");
-            FieldPair(appearance, 162, "进攻方角色（匪方探员）", agentT, "防守方角色（警方探员）", agentCT,
+            FieldPair(appearance, 212, "进攻方角色（匪方探员）", agentT, "防守方角色（警方探员）", agentCT,
                 "决定加入进攻方时，人物的衣服和外观。", "决定加入防守方时，人物的衣服和外观。");
-            FieldPair(appearance, 212, "音乐盒", musicKit, playerMode ? null : "人机准星分享码", playerMode ? null : crosshair,
+            FieldPair(appearance, 270, "音乐盒", musicKit, playerMode ? null : "人机准星分享码", playerMode ? null : crosshair,
                 "更换游戏里使用的音乐，例如回合最佳玩家的音乐。", "准星是屏幕中央帮助瞄准的小记号。");
             if (!playerMode)
             {
                 var share = StudioTheme.Help("在 CS2 的准星设置里复制 CSGO 开头的分享码。留空就用游戏准星。");
-                StudioTheme.Put(appearance, share, 18, 263, 340, 24);
+                StudioTheme.Put(appearance, share, 18, 328, 340, 28);
                 StudioTheme.Stretch(appearance, w => share.Width = w - 36);
             }
 
-            var inventory = stack.AddSection("每把枪的外观", "先选一把枪，再选皮肤、贴纸和挂件。点「应用武器设置」把这把枪加到下面的清单。", 348);
-            FieldPair(inventory, 62, "要修改哪把枪", weapon, "枪的颜色和花纹", weaponPaint,
+            var inventory = stack.AddSection("每把枪的外观", "先选一把枪，再选皮肤、贴纸和挂件。点「应用武器设置」把这把枪加到下面的清单。", 446);
+            FieldPair(inventory, 96, "要修改哪把枪", weapon, "枪的颜色和花纹", weaponPaint,
                 "清单里的设置只会改这一把枪。", "选无（游戏默认）会使用原有外观，也不会给这把枪加贴纸和挂件。");
-            FieldPair(inventory, 112, "贴纸编号（最多五个）", stickers, "挂在枪上的小饰物", charm,
+            FieldPair(inventory, 154, "贴纸编号（最多五个）", stickers, "挂在枪上的小饰物", charm,
                 "填贴纸的数字编号，用英文逗号分开。", "可以指定一件挂饰、随机选，或选择不挂。");
-            StudioTheme.Put(inventory, noStickers, 18, 157, 120, 27);
+            StudioTheme.Put(inventory, noStickers, 18, 210, 120, 28);
             var applyWeapon = StudioTheme.Button("应用武器设置", true);
-            StudioTheme.Put(inventory, applyWeapon, 0, 155, 150, 30);
+            StudioTheme.Put(inventory, applyWeapon, 0, 208, 150, 32);
             applyWeapon.Click += delegate { SetWeapon(); };
             var stickerHelp = StudioTheme.Help("贴纸编号用英文逗号分隔。留空会随机挑，勾选无贴纸就一张也不贴。");
-            StudioTheme.Put(inventory, stickerHelp, 18, 190, 300, 22);
-            StudioTheme.Put(inventory, weaponList, 18, 214, 280, 58);
+            StudioTheme.Put(inventory, stickerHelp, 18, 242, 300, 22);
+            StudioTheme.Put(inventory, weaponList, 18, 268, 280, 84);
             var remove = StudioTheme.Button("移除选中设置");
-            StudioTheme.Put(inventory, remove, 0, 277, 142, 29);
+            StudioTheme.Put(inventory, remove, 0, 360, 142, 32);
             remove.Click += delegate { RemoveWeapon(); };
-            StudioTheme.Put(inventory, defaultWeapons, 18, 278, 270, 26);
+            StudioTheme.Put(inventory, defaultWeapons, 18, 362, 270, 28);
             help.SetToolTip(defaultWeapons, StudioLocale.Display("给没单独设置过的枪使用默认外观。取消勾选时，这些枪会随机选外观。"));
             var random = StudioTheme.Button("全档案随机");
             var defaults = StudioTheme.Button("全档案默认");
-            StudioTheme.Put(inventory, random, 0, 312, 110, 29);
-            StudioTheme.Put(inventory, defaults, 0, 312, 110, 29);
+            StudioTheme.Put(inventory, random, 0, 402, 110, 30);
+            StudioTheme.Put(inventory, defaults, 0, 402, 110, 30);
             help.SetToolTip(random, StudioLocale.Display("清空当前档案里为各把枪单独设置的外观，把刀、枪、手套、角色和音乐盒改成随机。"));
             help.SetToolTip(defaults, StudioLocale.Display("清空当前档案里为各把枪单独设置的外观，把刀、枪、手套、角色和音乐盒改回游戏默认。"));
             random.Click += delegate { ResetAppearance(false); };
@@ -238,20 +272,20 @@ namespace BotUpdater
 
             if (!playerMode)
             {
-                var actions = stack.AddSection("所有人机的动作开关", "这些开关同时适用于所有人机。每种动作的触发条件可以在「人机行为规则」中查看。", 225);
-                SwitchRow(actions, run, 57, "安全时拿刀赶路，接近危险位置后切回枪。");
-                SwitchRow(actions, peeks, 89, "在适合的位置侧身看一眼，再退回来，也可以下蹲试探。");
-                SwitchRow(actions, warmup, 121, "开局倒计时里，少量人机会转头、看队友、切换枪刀或蹲一下。");
-                SwitchRow(actions, spin, 153, "拿刀赶路时突然撞见近处敌人，有枪可切才可能转身跳。");
-                SwitchRow(actions, inspect, 185, "拿着刀时偶尔按检视键，转一下手里的刀看看。");
+                var actions = stack.AddSection("所有人机的动作开关", "这些开关同时适用于所有人机。每种动作的触发条件可以在「人机行为规则」中查看。", 306);
+                SwitchRow(actions, run, 96, "安全时拿刀赶路，接近危险位置后切回枪。");
+                SwitchRow(actions, peeks, 136, "在适合的位置侧身看一眼，再退回来，也可以下蹲试探。");
+                SwitchRow(actions, warmup, 176, "开局倒计时里，少量人机会转头、看队友、切换枪刀或蹲一下。");
+                SwitchRow(actions, spin, 216, "拿刀赶路时突然撞见近处敌人，有枪可切才可能转身跳。");
+                SwitchRow(actions, inspect, 256, "拿着刀时偶尔按检视键，转一下手里的刀看看。");
 
                 var request = stack.AddSection("按键向队友要刀",
-                    "用准星对准附近的人机队友再按键，会掉落一把他的同款刀。", 130);
-                StudioTheme.Put(request, gift, 18, 64, 220, 28);
-                StudioTheme.Put(request, key, 18, 93, 140, 27);
+                    "用准星对准附近的人机队友再按键，会掉落一把他的同款刀。", 174);
+                StudioTheme.Put(request, gift, 18, 96, 220, 28);
+                StudioTheme.Put(request, key, 18, 128, 140, 30);
                 key.AccessibleName = "向队友要刀的按键";
                 var randomKey = StudioTheme.Button("随机按键");
-                StudioTheme.Put(request, randomKey, 166, 90, 108, 32);
+                StudioTheme.Put(request, randomKey, 166, 126, 108, 32);
                 randomKey.Click += delegate { key.SelectedIndex = new Random().Next(key.Items.Count); };
             }
         }
@@ -261,7 +295,7 @@ namespace BotUpdater
         {
             var l = StudioTheme.Label(leftTitle, 9, true);
             StudioTheme.Put(card, l, 18, y, 220, 20);
-            StudioTheme.Put(card, left, 18, y + 20, 240, 25);
+            StudioTheme.Put(card, left, 18, y + 22, 240, 30);
             left.AccessibleName = StudioLocale.Display(leftTitle);
             left.AccessibleDescription = StudioLocale.Display(leftHelp);
             help.SetToolTip(left, left.AccessibleDescription);
@@ -270,7 +304,7 @@ namespace BotUpdater
             {
                 r = StudioTheme.Label(rightTitle, 9, true);
                 StudioTheme.Put(card, r, 280, y, 240, 20);
-                StudioTheme.Put(card, right, 280, y + 20, 240, 25);
+                StudioTheme.Put(card, right, 280, y + 22, 240, 30);
                 right.AccessibleName = StudioLocale.Display(rightTitle);
                 right.AccessibleDescription = StudioLocale.Display(rightHelp);
                 help.SetToolTip(right, right.AccessibleDescription);

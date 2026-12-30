@@ -40,7 +40,7 @@ namespace BotUpdater
                 if (entry.Max == 1 || entry.Key == "OpeningSource")
                 {
                     choice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = label, AccessibleDescription = description };
-                    for (int i = entry.Min; i <= entry.Max; i++) choice.Items.Add(TuningCatalog.Display(entry, i));
+                    for (int i = entry.Min; i <= entry.Max; i++) choice.Items.Add(StudioLocale.Display(TuningCatalog.Display(entry, i)));
                     StudioTheme.Put(this, choice, 0, 8, 200, 26);
                     choice.DropDownHeight = choice.Items.Count * choice.ItemHeight + 4;
                     choice.SelectedIndexChanged += delegate { if (choice.SelectedIndex >= 0) Set(choice.SelectedIndex + entry.Min, true); };
@@ -107,10 +107,10 @@ namespace BotUpdater
                         slider.Value = clamped;
                         number.Value = clamped / scale;
                     }
-                    string defaultValue = TuningCatalog.Display(entry, entry.Default);
+                    string defaultValue = StudioLocale.Display(TuningCatalog.Display(entry, entry.Default));
                     if (entry.Key == "SprayChance") defaultValue = entry.Default + "%";
-                    display.Text = number == null ? "默认 " + defaultValue :
-                        TuningCatalog.Display(entry, clamped) + "  ｜  默认 " + defaultValue;
+                    display.Text = number == null ? StudioLocale.Display("默认") + " " + defaultValue :
+                        StudioLocale.Display(TuningCatalog.Display(entry, clamped)) + StudioLocale.Display("  ｜  默认 ") + defaultValue;
                 }
                 finally { updating = false; }
                 if (notify && Changed != null) Changed(this, EventArgs.Empty);

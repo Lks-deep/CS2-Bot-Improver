@@ -258,22 +258,22 @@ namespace BotUpdater
             AddParameter(combat, "AimMode", aim, 49);
             AddParameter(combat, "UtilityMode", utility, 111);
 
-            var drops = stack.AddSection("按键发刀", "在离线房按绑定键，选中的刀会出现在准星指向的前方。适合试玩不同刀型或发给朋友。", 308);
+            var drops = stack.AddSection("按键发刀", "在离线房按绑定键，选中的刀会出现在准星指向的前方。适合试玩不同刀型或发给朋友。", 354);
             key.Items.AddRange(ItemKeys.Cast<object>().ToArray());
-            StudioTheme.Put(drops, StudioTheme.Label("发刀按键", 10, true), 18, 76, 100, 30);
-            StudioTheme.Put(drops, key, 118, 75, 123, 29);
+            StudioTheme.Put(drops, StudioTheme.Label("发刀按键", 10, true), 18, 97, 100, 30);
+            StudioTheme.Put(drops, key, 118, 96, 123, 30);
             var selectAll = StudioTheme.Button("全选");
             var clear = StudioTheme.Button("清空");
-            StudioTheme.Put(drops, selectAll, 252, 75, 70, 30);
-            StudioTheme.Put(drops, clear, 329, 75, 70, 30);
+            StudioTheme.Put(drops, selectAll, 252, 96, 70, 30);
+            StudioTheme.Put(drops, clear, 329, 96, 70, 30);
             var keyHelp = StudioTheme.Help("清空后停用本预设的按键。选用已占用的键会覆盖 Studio 游戏内该键的动作。向队友要刀请去外观设置。");
-            StudioTheme.Put(drops, keyHelp, 18, 114, 620, 31);
+            StudioTheme.Put(drops, keyHelp, 18, 137, 620, 34);
             for (int i = 0; i < Knives.Length; i++)
             {
                 var knife = Knives[i];
-                var check = new CheckBox { Text = knife.Value };
+                var check = new CheckBox { Text = StudioLocale.Display(knife.Value) };
                 knives.Add(knife.Key, check);
-                StudioTheme.Put(drops, check, 18, 147 + (i / 4) * 29, 127, 27);
+                StudioTheme.Put(drops, check, 18, 178 + (i / 4) * 31, 127, 28);
                 check.CheckedChanged += delegate { MarkEdited(); };
             }
             StudioTheme.Stretch(drops, width => {
@@ -311,7 +311,7 @@ namespace BotUpdater
 
         private void BuildTeams()
         {
-            var card = stack.AddSection("职业队伍", "选择一支队伍和阵营，复制指令，回游戏控制台粘贴执行。", 153);
+            var card = stack.AddSection("职业队伍", "选择一支队伍和阵营，复制指令，回游戏控制台粘贴执行。", 178);
             var team = Choice();
             var side = Choice();
             var feedback = StudioTheme.Help("");
@@ -322,10 +322,10 @@ namespace BotUpdater
             side.Items.AddRange(new object[] { "警方（CT）", "匪方（T）" });
             team.SelectedIndex = 0;
             side.SelectedIndex = 0;
-            StudioTheme.Put(card, team, 18, 76, 224, 31);
-            StudioTheme.Put(card, side, 251, 76, 135, 31);
-            StudioTheme.Put(card, copy, 398, 74, 134, 36);
-            StudioTheme.Put(card, feedback, 18, 118, 520, 24);
+            StudioTheme.Put(card, team, 18, 96, 224, 31);
+            StudioTheme.Put(card, side, 251, 96, 135, 31);
+            StudioTheme.Put(card, copy, 398, 95, 134, 34);
+            StudioTheme.Put(card, feedback, 18, 137, 520, 24);
             copy.Click += delegate {
                 string selectedSide = side.SelectedIndex == 0 ? "警方" : "匪方";
                 var action = byTeam[team.SelectedIndex].FirstOrDefault(entry => entry.TeamSide == selectedSide);
