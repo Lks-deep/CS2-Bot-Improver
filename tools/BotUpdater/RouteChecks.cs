@@ -124,7 +124,32 @@ internal static class RouteChecks
             Expect(roles.Select(r => r.Target).Distinct().Count() == 5, $"T {plan} five distinct destinations");
             roles = DustOpenings.Assign(3, plan, ctSpawns).Values;
             Expect(roles.Select(r => r.Target).Distinct().Count() == 5, $"CT {plan} five distinct destinations");
-        }        Expect(!DustOpenings.QuietApproach(0.4f, true, 100) && !DustOpenings.QuietApproach(6, false, 100) &&
+        }        Vector3 droppedBomb = new(-450, 900, -60);
+        var bombCandidates = new[]
+        {
+            new BombResponder(1, new(-400, 860, -60), true, true),
+            new BombResponder(2, new(-500, 980, -60), true, false),
+            new BombResponder(3, new(-450, 910, -60), false, false)
+        };
+        Expect(Dust2.PickBombRetriever(bombCandidates, droppedBomb) == 2,
+            "Dropped C4: nearest calm available T retrieves while busy or unavailable bots do not take priority");
+        Expect(Dust2.PickBombRetriever(bombCandidates.Where(c => c.Slot != 2), droppedBomb) == 1,
+            "Dropped C4: if every possible retriever is fighting, the closest one is still assigned");
+        var guardCandidates = new[]
+        {
+            new BombResponder(4, droppedBomb + new Vector3(120, 0, 0), true, false),
+            new BombResponder(5, droppedBomb + new Vector3(-180, 80, 0), true, false),
+            new BombResponder(6, droppedBomb + new Vector3(0, 1500, 0), true, false)
+        };
+        Expect(Dust2.PickBombGuards(guardCandidates, droppedBomb).SequenceEqual(new[] { 4, 5 }),
+            "Dropped C4: two nearby CTs respond while a distant site anchor stays on their post");
+        Expect(Dust2.PickBombGuards(guardCandidates, droppedBomb, alreadyAssigned: 1).SequenceEqual(new[] { 4 }) &&
+            Dust2.PickBombGuards(guardCandidates, droppedBomb, alreadyAssigned: 2).Length == 0,
+            "Dropped C4: only one helper is called beyond the first guard and no more than two respond");
+        Vector3 farBomb = new(1600, -400, 0);
+        Expect(Dust2.PickBombRetriever(bombCandidates, farBomb) == 1 &&
+            Dust2.PickBombGuards(guardCandidates, farBomb).Length == 0,
+            "Dropped C4: remote or unreachable drops remain for native AI when nobody is close enough for a guard task");        Expect(!DustOpenings.QuietApproach(0.4f, true, 100) && !DustOpenings.QuietApproach(6, false, 100) &&
             DustOpenings.QuietApproach(6, true, 100), "Quiet entry only on the final approach after rollout");
         var warnings = new Reports();
         warnings.Warn(3, new(320, 320, 0), 5, false);

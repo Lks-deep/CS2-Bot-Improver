@@ -2,8 +2,41 @@ using System.Numerics;
 
 namespace BotCrosshair;
 
+internal readonly record struct BombResponder(int Slot, Vector3 Position, bool Available, bool Fighting);
+
 internal static class Dust2
 {
+    private const float CombatPenaltySquared = 300f * 300f;
+
+    private static List<BombResponder> OrderedResponders(IEnumerable<BombResponder> candidates, Vector3 bomb) =>
+        candidates.Where(candidate => candidate.Available)
+            .OrderBy(candidate => Vector3.DistanceSquared(candidate.Position, bomb) + (candidate.Fighting ? CombatPenaltySquared : 0f))
+            .ThenBy(candidate => Vector3.DistanceSquared(candidate.Position, bomb))
+            .ThenBy(candidate => candidate.Slot).ToList();
+
+    public static int? PickBombRetriever(IEnumerable<BombResponder> candidates, Vector3 bomb) =>
+        OrderedResponders(candidates, bomb).Select(candidate => (int?)candidate.Slot).FirstOrDefault();
+
+    public static int[] PickBombGuards(IEnumerable<BombResponder> candidates, Vector3 bomb, int alreadyAssigned = 0)
+    {
+        var result = new List<int>();
+        int remaining = Math.Clamp(2 - alreadyAssigned, 0, 2);
+        if (remaining == 0) return Array.Empty<int>();
+        var ordered = OrderedResponders(candidates, bomb);
+        // The first nearby defender contests the drop and calls another
+        // teammate only when that teammate can arrive shortly as well.
+        float firstLimit = alreadyAssigned == 0 ? 1200f * 1200f : 850f * 850f;
+        var first = ordered.FirstOrDefault(candidate => Vector3.DistanceSquared(candidate.Position, bomb) <= firstLimit);
+        if (first == default) return Array.Empty<int>();
+        result.Add(first.Slot);
+        if (remaining > 1)
+        {
+            var second = ordered.FirstOrDefault(candidate => candidate.Slot != first.Slot &&
+                Vector3.DistanceSquared(candidate.Position, bomb) <= 850f * 850f);
+            if (second != default) result.Add(second.Slot);
+        }
+        return result.ToArray();
+    }
     public static float SoundRange(bool shot, bool silenced, bool blocked) =>
         shot ? (silenced ? 1000f : 2300f) * (blocked ? 0.57f : 1f) : blocked ? 320f : 740f;
 

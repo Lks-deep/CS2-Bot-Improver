@@ -59,6 +59,7 @@ internal static class HabitChecks
             StudioSettings.SaveFile(config, "{}");
             var old = StudioSettings.Load(config);
             Check(old.Allows("Crouch") && old.Warmup,"Old settings retain freeze actions");
+            Check(old.Allows("RecoverBomb") && old.Allows("GuardBomb"),"Existing settings enable dropped-bomb recovery and guarding");
             Check(old.Value("OpeningSource")==0 && old.Value("FreezeSweepScale")==100 && !old.FreezeHabits,
                 "Older settings use native openings and preserve the previous sweep amplitude");
             var legacyLearning=new StudioSettings { ApplyHabits=true };

@@ -12,13 +12,13 @@ public sealed partial class BotCrosshair
     private sealed class TeamOrder(nint pawn, Vector3 target, Vector3 focus, float expires, string message, bool hold)
     {
         public readonly nint Pawn = pawn;
-        public readonly Vector3 Target = target;
-        public readonly Vector3 Focus = focus;
-        public readonly float Expires = expires;
-        public readonly string Message = message;
+        public Vector3 Target = target;
+        public Vector3 Focus = focus;
+        public float Expires = expires;
+        public string Message = message;
         public readonly bool Hold = hold;
         public bool Rotation, Retake, CheckedEntry, Assist, KnownFocus = true;
-        public bool PostPlant, Entry;
+        public bool PostPlant, Entry, PickupBomb, GuardDropped;
         public float LegDeadline;
         public bool Called;
         public float NextRequest;
@@ -56,6 +56,7 @@ public sealed partial class BotCrosshair
         liveT = liveCt = 0;
         timeLeft = 0;
         planted = splitCalled = false;
+        bombRecoveries = droppedBombGuards = bombPickups = 0;
         nextTeamUpdate = nextContactChat = 0;
     }
 
@@ -115,6 +116,12 @@ public sealed partial class BotCrosshair
         if (studio.Allows("Attack") && dust2 && moveTo != null) CoordinateAttackers(active, now, plantPosition);
         UpdateIntentChat(active,now);
         if (studio.Allows("Rotate") && (!planted || plantPosition.HasValue)) AssignRotations(active, now, plantPosition);
+        if (dust2)
+        {
+            bool carried = false;
+            Vector3? dropped = planted ? null : DroppedBombPosition(active, out carried);
+            UpdateDroppedBombResponse(active, carried, dropped, now);
+        }
         if (!studio.Allows("Split") || !dust2 || splitCalled || planted || moveTo == null || liveCt != 2 ||
             openingStarted == 0 || now - openingStarted < 14f) return;
 
@@ -164,8 +171,14 @@ public sealed partial class BotCrosshair
         Vector3 eye, bool localDanger, float now)
     {
         if (!teamOrders.TryGetValue(slot, out var order)) return null;
+        if (order.PickupBomb && order.Pawn == state.Pawn && CarriesBomb(pawn))
+        {
+            teamOrders.Remove(slot);
+            bombPickups++;
+            return null;
+        }
         if (order.Pawn != state.Pawn || now >= order.Expires || (planted && !order.Retake && !order.PostPlant) || (!planted && (order.Retake || order.PostPlant)) || moveTo == null ||
-            (!order.Hold && order.KnownFocus && BlockedBySmoke(eye, order.Focus)))
+            (!order.PickupBomb && !order.GuardDropped && !order.Hold && order.KnownFocus && BlockedBySmoke(eye, order.Focus)))
         {
             teamOrders.Remove(slot);
             return null;
@@ -178,9 +191,14 @@ public sealed partial class BotCrosshair
         }
         if (localDanger && ((!order.Assist && !order.Rotation) || bot.IsEnemyVisible ||
             bot.IsAttacking && Recent(bot.LastSawEnemyTimestamp, now, 1f))) return null;
+        if (order.GuardDropped && BlockedBySmoke(eye, order.Focus)) return null;
         Vector3? focus = !order.KnownFocus || (order.Rotation && Vector3.DistanceSquared(pos, order.Target) > 600f * 600f)
             ? null : order.Focus;
-        if (OpeningRoute.Reached(pos, order.Target) && order.Called && (!order.Hold || order.Rotation || order.PostPlant || order.Entry)) return focus;
+        bool bombTask = order.PickupBomb || order.GuardDropped;
+        bool arrived = order.PickupBomb ? Vector3.DistanceSquared(pos, order.Target) < 40f * 40f :
+            order.GuardDropped ? Vector3.DistanceSquared(pos, order.Target) < 55f * 55f :
+            OpeningRoute.Reached(pos, order.Target);
+        if (arrived && order.Called && (bombTask || !order.Hold || order.Rotation || order.PostPlant || order.Entry)) return focus;
         if (now < order.NextRequest) return focus;
         if (order.LegDeadline > 0 && (now >= order.LegDeadline || order.Retake && timeLeft < 12)) order.Via.Clear();
         while (order.Via.TryPeek(out var leg) && OpeningRoute.Reached(pos, leg)) order.Via.Dequeue();
@@ -194,7 +212,7 @@ public sealed partial class BotCrosshair
                 SayFor(pawn.TeamNum, slot, order.Message);
             if (order.Assist) hurtSupports++;
             if (order.Hold) siteHolds++;
-            else trades++;
+            else if (!bombTask) trades++;
         }
         return focus;
     }
