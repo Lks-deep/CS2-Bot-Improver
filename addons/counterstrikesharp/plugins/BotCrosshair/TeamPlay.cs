@@ -18,8 +18,8 @@ public sealed partial class BotCrosshair
         public string Message = message;
         public readonly bool Hold = hold;
         public bool Rotation, Retake, CheckedEntry, Assist, KnownFocus = true;
-        public bool PostPlant, Entry, PickupBomb, GuardDropped;
-        public float LegDeadline;
+        public bool PostPlant, Entry, PickupBomb, GuardDropped, Hunt;
+        public float LegDeadline, HuntClearAt;
         public bool Called;
         public float NextRequest;
         public Queue<Vector3> Via = new();
@@ -122,6 +122,7 @@ public sealed partial class BotCrosshair
             Vector3? dropped = planted ? null : DroppedBombPosition(active, out carried);
             UpdateDroppedBombResponse(active, carried, dropped, now);
         }
+        AssignAdvantageHunt(active, now, plantPosition);
         if (!studio.Allows("Split") || !dust2 || splitCalled || planted || moveTo == null || liveCt != 2 ||
             openingStarted == 0 || now - openingStarted < 14f) return;
 
@@ -178,7 +179,7 @@ public sealed partial class BotCrosshair
             return null;
         }
         if (order.Pawn != state.Pawn || now >= order.Expires || (planted && !order.Retake && !order.PostPlant) || (!planted && (order.Retake || order.PostPlant)) || moveTo == null ||
-            (!order.PickupBomb && !order.GuardDropped && !order.Hold && order.KnownFocus && BlockedBySmoke(eye, order.Focus)))
+            (!order.PickupBomb && !order.GuardDropped && !order.Hold && !order.Hunt && order.KnownFocus && BlockedBySmoke(eye, order.Focus)))
         {
             teamOrders.Remove(slot);
             return null;
@@ -198,6 +199,12 @@ public sealed partial class BotCrosshair
         bool arrived = order.PickupBomb ? Vector3.DistanceSquared(pos, order.Target) < 40f * 40f :
             order.GuardDropped ? Vector3.DistanceSquared(pos, order.Target) < 55f * 55f :
             OpeningRoute.Reached(pos, order.Target);
+        if (order.Hunt && arrived && order.Called)
+        {
+            if (order.HuntClearAt <= 0) order.HuntClearAt = now + 0.65f;
+            if (now >= order.HuntClearAt) { teamOrders.Remove(slot); return null; }
+            return focus ?? order.Focus;
+        }
         if (arrived && order.Called && (bombTask || !order.Hold || order.Rotation || order.PostPlant || order.Entry)) return focus;
         if (now < order.NextRequest) return focus;
         if (order.LegDeadline > 0 && (now >= order.LegDeadline || order.Retake && timeLeft < 12)) order.Via.Clear();
@@ -208,10 +215,11 @@ public sealed partial class BotCrosshair
         if (!order.Called)
         {
             order.Called = true;
-            if (!order.Rotation && !order.PostPlant || now - lastTeamSpeech.GetValueOrDefault(pawn.TeamNum) > 1.1f)
+            if (order.Message.Length > 0 && (!order.Rotation && !order.PostPlant || now - lastTeamSpeech.GetValueOrDefault(pawn.TeamNum) > 1.1f))
                 SayFor(pawn.TeamNum, slot, order.Message);
             if (order.Assist) hurtSupports++;
-            if (order.Hold) siteHolds++;
+            if (order.Hunt) huntOrders++;
+            else if (order.Hold) siteHolds++;
             else if (!bombTask) trades++;
         }
         return focus;

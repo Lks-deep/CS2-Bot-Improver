@@ -372,6 +372,37 @@ internal static class RouteChecks
             DustOpenings.SpawnExit(3,new(160,2360,-120)).X<0 &&
             DustOpenings.SpawnExit(3,new(350,2350,-120)).X>900,
             "Spawn recovery uses both sides of the starting area for both teams");
+        Expect(Dust2.AdvantageHuntTeam(5, 2, 60, false, 20) == 2 &&
+            Dust2.AdvantageHuntTeam(2, 5, 60, false, 20) == 3 &&
+            Dust2.AdvantageHuntTeam(3, 3, 60, false, 20) == null &&
+            Dust2.AdvantageHuntTeam(5, 2, 60, true, 20) == null &&
+            Dust2.AdvantageHuntTeam(5, 2, 9, false, 20) == null &&
+            Dust2.AdvantageHuntTeam(5, 2, 60, false, 8) == null,
+            "Player advantage selects the stronger side for a hunt only while the round is active and unplanted");
+        Expect(Dust2.HuntCount(5, 2) == 3 && Dust2.HuntCount(4, 2) == 3 && Dust2.HuntCount(3, 2) == 2 &&
+            Dust2.HuntCount(2, 1) == 1 && Dust2.HuntCount(5, 3) == 3 &&
+            Dust2.HuntCount(3, 3) == 0 && Dust2.HuntCount(2, 4) == 0,
+            "Advantage hunts assign one to three hunters without sending a lone player or overriding even fights");
+        var huntKnown = new Vector3[] { new(1300, 1000, 20) };
+        var huntArea = Dust2.PickHuntArea(new(600, 700, 0), huntKnown, Array.Empty<Vector3>());
+        Expect(huntArea.Name == "A 大" && Vector3.DistanceSquared(huntArea.Position, huntKnown[0]) < 0.01f,
+            "A recent enemy sighting becomes the first hunt destination");
+        var huntNext = Dust2.PickHuntArea(new(600, 700, 0), huntKnown, new Vector3[] { huntArea.Position });
+        Expect(Vector3.DistanceSquared(huntNext.Position, huntArea.Position) > 180f * 180f,
+            "A second hunter chooses another map area instead of stacking on the first sighting");
+        var huntIntel = new Reports();
+        huntIntel.Observe(3, 41, new(1300, 1000, 20), 20);
+        huntIntel.Observe(3, 42, new(-1900, 2200, 5), 7);
+        var recentHunt = huntIntel.RecentPositions(3, 20, 12);
+        Expect(recentHunt.Length == 1 && Vector3.DistanceSquared(recentHunt[0], new(1300, 1000, 20)) < 0.01f,
+            "Hunt intelligence keeps only fresh opposing sightings");
+        var newStudio = new StudioSettings();
+        Expect(newStudio.Value("TauntChance") == 20 && newStudio.Allows("Hunt") && newStudio.Allows("Taunt"),
+            "Existing settings migrate with a 20 percent taunt default and both new rules enabled");
+        Expect(RoundEndRules.TauntSelected(20, 0) && RoundEndRules.TauntSelected(20, 19) &&
+            !RoundEndRules.TauntSelected(20, 20) && !RoundEndRules.TauntSelected(0, 0) &&
+            RoundEndRules.TauntSelected(100, 99),
+            "Default taunt probability selects exactly twenty percent and respects disabled or full probability");
         var unrelated = Corners.Find(new(0, 0, 62), 0, p => p.Y / p.X < 0.85f ? 160f / p.X : 1f);
         Expect(!unrelated.HasValue, "Ignore unrelated side opening");
     }

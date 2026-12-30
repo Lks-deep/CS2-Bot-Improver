@@ -14,8 +14,8 @@ using Timer = System.Windows.Forms.Timer;
 [assembly: System.Reflection.AssemblyTitle("CS2 Bot Studio 2.0")]
 [assembly: System.Reflection.AssemblyProduct("CS2 Bot Studio")]
 [assembly: System.Reflection.AssemblyCompany("Lks-deep")]
-[assembly: System.Reflection.AssemblyVersion("2.28.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.28.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.29.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.29.0.0")]
 
 namespace BotUpdater
 {

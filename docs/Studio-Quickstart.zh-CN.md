@@ -1,20 +1,20 @@
-# CS2 Bot Studio 2.28.0 安装与分享教程
+# CS2 Bot Studio 2.29.0 安装与分享教程
 
 ## 发给朋友的下载清单
 
 | 要准备什么 | 去哪里找 |
 | --- | --- |
 | Windows 电脑、Steam 和已安装的《Counter-Strike 2》 | 先从 Steam 安装并正常打开一次 [《Counter-Strike 2》](https://store.steampowered.com/app/730/CounterStrike_2/?l=schinese)。 |
-| Studio 完整便携包 `CS2BotStudio-2.28.0-Windows.zip` | 到 Studio 发布页的 **Assets** 下载这个文件。[下载 Studio](https://github.com/Lks-deep/CS2-Bot-Improver/releases/tag/studio-v2.28.0) |
+| Studio 完整便携包 `CS2BotStudio-2.29.0-Windows.zip` | 到 Studio 发布页的 **Assets** 下载这个文件。[下载 Studio](https://github.com/Lks-deep/CS2-Bot-Improver/releases/tag/studio-v2.29.0) |
 | 原版人机基础包 `CS2BotImprover.zip` | 从 ed0ard 的 **v1.4.10** 发布页下载 Windows 标准包。保留 ZIP，下一步由 Studio 读取。[下载原版基础包](https://github.com/ed0ard/CS2-Bot-Improver/releases/tag/v1.4.10) |
 
 Studio 会复制一份 CS2 来跑本机人机房。请在打算解压 Studio 的盘符上预留空间，至少留出和 Steam 游戏 `game` 文件夹一样多的空间。右键该文件夹并打开「属性」可以查看大小。Studio 读取 Steam 文件建立独立副本，所有插件更新和本机房设置都写到 Studio 自己的目录。
 
 ## 第一次安装
 
-1. 退出 CS2。在资源管理器中右键 `CS2BotStudio-2.28.0-Windows.zip`，选择「全部解压缩」。解压到 Steam 游戏库以外的普通文件夹，例如 `D:\CS2BotStudio`。
+1. 退出 CS2。在资源管理器中右键 `CS2BotStudio-2.29.0-Windows.zip`，选择「全部解压缩」。解压到 Steam 游戏库以外的普通文件夹，例如 `D:\CS2BotStudio`。
 2. 打开解压出来的 `CS2BotStudio.exe`，进入「安装与教程」，点「创建 Studio 独立副本」。先选择 Steam 安装的 CS2 `game` 文件夹，再选择原版 `CS2BotImprover.zip`。要找游戏目录，在 Steam 库右键《Counter-Strike 2》，选择「管理」→「浏览本地文件」，再找到里面的 `game`。要选的文件夹里有 `bin` 和 `csgo`。
-3. 等待独立副本复制完成，回到「对局控制」点「更新 v2.28.0」。看到版本显示 `v2.28.0` 后，点「启动机器人模式」。Steam 可以保持登录。
+3. 等待独立副本复制完成，回到「对局控制」点「更新 v2.29.0」。看到版本显示 `v2.29.0` 后，点「启动机器人模式」。Steam 可以保持登录。
 4. 在游戏主菜单进入「开始游戏」→「练习」，选一张图，例如炙热沙城 II，再开始本机人机对局。
 
 需要从命令行创建独立副本时，在解压目录打开 PowerShell，把下面两个示例路径换成自己的路径。正常完成后会显示新副本的位置。

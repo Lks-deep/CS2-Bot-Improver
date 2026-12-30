@@ -25,7 +25,7 @@ namespace BotStudio
         public const string Combat = "火力与瞄准", Tactics = "战术与身法", Native = "原版参数";
         private const string CombatMode = "交火模式", Shooting = "开枪节奏", Tracking = "看见敌人后的瞄准",
             PreAim = "看见敌人前的瞄准", Opening = "开局路线", Plans = "沙二战术偏好", Movement = "走路与探身",
-            Countdown = "开局准备动作", Team = "报点与发刀", Presets = "对局预设",
+            Countdown = "开局准备动作", EndRound = "回合结束动作", Team = "报点与发刀", Presets = "对局预设",
             Ability = "难度与准度", AttackView = "交火时的镜头", TravelView = "赶路时的镜头", Audio = "人机声音";
         public static readonly IReadOnlyList<TuningParameter> Parameters = Array.AsReadOnly(new[]
         {
@@ -69,7 +69,8 @@ namespace BotStudio
             new TuningParameter("LookDampNormal", Native, TravelView, "赶路时快转到位置了怎么减速", "", 5, 180, 56, 1, "调高以后，视角快转到指定方向时减速更明显，能更稳地停下来。"),
             new TuningParameter("VoicePitch", Native, Audio, "人机电台说话的音调", "", 50, 180, 100, 1, "100 是原声。调高声音更尖，调低声音更低沉。"),
             new TuningParameter("AimMode", Combat, Presets, "原版人机更常瞄哪里", "", 0, 2, 0, 1, "可以偏向瞄头、偏向瞄胸口，或由原版人机混合选择。Studio 自定义交火可另调瞄头概率。"),
-            new TuningParameter("UtilityMode", Tactics, Presets, "人机有多常买和丢投掷物", "", 0, 4, 2, 1, "调高后，人机更常花自己的钱买闪光、烟雾和手雷，也更常找机会使用。每次投掷都会用掉背包里的一件。")
+            new TuningParameter("UtilityMode", Tactics, Presets, "人机有多常买和丢投掷物", "", 0, 4, 2, 1, "调高后，人机更常花自己的钱买闪光、烟雾和手雷，也更常找机会使用。每次投掷都会用掉背包里的一件。"),
+            new TuningParameter("TauntChance", Tactics, EndRound, "最后击杀嘲讽概率", "%", 0, 100, 20, 1, "赢下回合且由人机击杀最后一名敌人后，按这个概率挑选一次嘲讽动作。动作可能是靠近尸体开枪扫射，或靠近后对着尸体反复蹲起。设为 0 就完全关闭。")
         });
 
         private static readonly Dictionary<string, TuningParameter> ByKey = Parameters.ToDictionary(value => value.Key);
@@ -99,6 +100,7 @@ namespace BotStudio
             if (entry.Key == "CombatSource") return value == 1 ? "Studio 自定义交火" : "原版交火";
             if (entry.Max == 1) return value == 1 ? "开启" : "关闭";
             if (entry.Key == "SprayChance") return value + "% · 单点 " + (100 - value) + "%";
+            if (entry.Key == "TauntChance") return value + "%";
             if (entry.Key == "AimMode") return new[] { "混合", "头部", "躯干" }[entry.Clamp(value)];
             if (entry.Key == "UtilityMode") return new[] { "关闭", "较少", "正常", "较多", "最高" }[entry.Clamp(value)];
             if (entry.Key == "OpeningSource") return new[] { "原作者路线", "Studio 自定义分路", "模仿玩家路线" }[entry.Clamp(value)];

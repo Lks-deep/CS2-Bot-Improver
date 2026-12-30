@@ -72,6 +72,7 @@ public sealed partial class BotCrosshair
         if (roster.Any(p=>p.PawnIsAlive && p.TeamNum is 2 or 3 && p.TeamNum!=winningTeam)) return;
         foreach (var player in roster.Where(p=>p.TeamNum==winningTeam && EligibleBot(p)))
         {
+            if (IsTaunting(player.Slot)) continue;
             var pawn=player.PlayerPawn.Value!;
             if (pawn.IsDefusing || FreezeSlot(pawn.WeaponServices?.ActiveWeapon.Value) is not (LockTarget.Slot1 or LockTarget.Slot2)) continue;
             var state=new State { Pawn=pawn.Handle, View=ReadView(pawn) };

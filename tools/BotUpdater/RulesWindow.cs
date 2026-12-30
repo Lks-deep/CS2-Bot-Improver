@@ -53,6 +53,7 @@ namespace BotUpdater
             new Rule("LongUtility","战术","按原版记好的点位丢道具","按原作者记录的位置和力度投掷手雷、烟雾等，必须先有存货。关闭后，原版脚本不再安排投掷。"),
             new Rule("Support","战术","守点道具支援","沙二防守方发现进攻迹象后，安排附近队友给道具。"),
             new Rule("Trade","战术","帮遇袭的队友还击","沙二的队友被攻击或阵亡时，安排附近有条件的队友支援。"),
+            new Rule("Hunt","战术","人数优势主动搜人","沙二未下包时，对方只剩一至三人且己方人数占优，安排一至三名队员分散搜索全图。有人露位置就追到大致位置，没看到人就轮换 A 大、A 小、中路、B 洞和 B 包点。"),
             new Rule("Rotate","战术","包点回防","沙二根据包点失守、进攻信息和下包位置调动防守队员。"),
             new Rule("Attack","战术","进点与守包","沙二匪方根据队友位置协同进点，下包后分配守包任务。"),
             new Rule("RecoverBomb","战术","丢掉炸弹后主动捡包","沙二没有队友拿着未安放的炸弹时，离掉包点最近的匪方人机会返身去捡，并在队聊里说明。"),
@@ -67,6 +68,7 @@ namespace BotUpdater
             new Rule("UtilityCalls","交流","报敌方道具","听到敌方道具时提示区域，连续道具触发进攻提醒。"),
             new Rule("Intent","交流","汇报去向","有新动向时说明下一步的移动或守点意图。"),
             new Rule("Encourage","交流","输掉回合后鼓励","落败方选一名人机在队内鼓励队友。"),
+            new Rule("Taunt","嘲讽","击杀最后一人后嘲讽","赢下回合且由人机击杀最后一名敌人后，按设置里的概率选中这名击杀者。他可能拿枪靠近尸体扫射，也可能靠近后对着尸体做几次蹲起。"),
             new Rule("Spawn","模仿","出生位模仿","战术页选了模仿玩家路线后，同地图、同阵营、同出生位的人机会尝试复刻走位。"),
             new Rule("Route","模仿","模仿录制中的一段走位","选择模仿玩家路线后，人机走到相近位置、朝向相近又拿着相同武器时，会尝试复刻你的移动、视角和按键。"),
             new Rule("Sight","模仿","沿途准心摆放","武器、位置和行进方向匹配时，只参考仍然看得到同一个出口的录制准星。"),
@@ -184,6 +186,7 @@ namespace BotUpdater
                 (rule.Key=="UtilityCalls" && settings.Value("UtilityCalls")==0))
                 return "战术参数已关";
             if (rule.Key=="RequestKnife" && !settings.KnifeDrop) return "按键要刀设置已关";
+            if (rule.Key=="Taunt" && settings.Value("TauntChance")==0) return "嘲讽概率已设为 0";
             if (rule.Key=="Spin" && !settings.SpinJump || rule.Key=="Knife" && !settings.RunWithKnife ||
                 rule.Key=="FreezeInspect" && !settings.Inspect ||
                 rule.Key=="Inspect" && !settings.Inspect ||

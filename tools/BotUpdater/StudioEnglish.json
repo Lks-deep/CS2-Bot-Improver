@@ -713,5 +713,14 @@
   "段录制": "recordings",
   "秒": "seconds",
   "删除「": "Remove '",
-  "沿用 Steam": "Use Steam language"
+  "沿用 Steam": "Use Steam language",
+  "回合结束动作": "End-of-Round Actions",
+  "最后击杀嘲讽概率": "Last-kill taunt chance",
+  "赢下回合且由人机击杀最后一名敌人后，按这个概率挑选一次嘲讽动作。动作可能是靠近尸体开枪扫射，或靠近后对着尸体反复蹲起。设为 0 就完全关闭。": "After a bot kills the final enemy to win the round, this percentage controls whether one taunt is selected. The bot may move to the body and shoot it, or move close and crouch repeatedly over it. Set to 0 to disable it completely.",
+  "人数优势主动搜人": "Hunt with a player advantage",
+  "沙二未下包时，对方只剩一至三人且己方人数占优，安排一至三名队员分散搜索全图。有人露位置就追到大致位置，没看到人就轮换 A 大、A 小、中路、B 洞和 B 包点。": "On Dust II before the bomb is planted, when the opponents have only one to three players left and your team has the advantage, one to three bots spread out to search the map. A reported position is chased; otherwise they rotate through Long A, Short A, Mid, B Tunnels, and bombsite B.",
+  "嘲讽": "Taunt",
+  "击杀最后一人后嘲讽": "Taunt after the final kill",
+  "赢下回合且由人机击杀最后一名敌人后，按设置里的概率选中这名击杀者。他可能拿枪靠近尸体扫射，也可能靠近后对着尸体做几次蹲起。": "After a bot kills the final enemy to win the round, the configured chance selects that killer for a taunt. The bot may approach the body and shoot it with a gun, or move close and crouch repeatedly over it.",
+  "嘲讽概率已设为 0": "Taunt chance is set to 0"
 }

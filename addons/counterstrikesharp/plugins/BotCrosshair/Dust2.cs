@@ -3,10 +3,72 @@ using System.Numerics;
 namespace BotCrosshair;
 
 internal readonly record struct BombResponder(int Slot, Vector3 Position, bool Available, bool Fighting);
+internal readonly record struct HuntArea(string Name, Vector3 Position, Vector3 Focus);
 
 internal static class Dust2
 {
     private const float CombatPenaltySquared = 300f * 300f;
+
+    private static readonly HuntArea[] HuntAreas = [
+        new("匪口", new(-544,-768,114), new(-468,1296,-118)),
+        new("暗道", new(-474,-82,110), new(-468,1296,-118)),
+        new("A 大", new(588,643,4), new(905,1033,66)),
+        new("A 小", new(317,1787,88), new(425,2222,99)),
+        new("A 包点", new(425,2222,99), new(350,2000,161)),
+        new("中路", new(-468,1296,-118), new(-481,1758,-58)),
+        new("B 洞", new(-1802,1195,36), new(-1964,1651,98)),
+        new("B 包点", new(-1936,2208,3), new(-2003,1788,95)),
+        new("警家", new(597,2367,70), new(350,2340,25))
+    ];
+
+    public static byte? AdvantageHuntTeam(int liveT, int liveCt, int timeLeft, bool planted, float elapsed)
+    {
+        if (planted || timeLeft <= 10 || elapsed < 12f) return null;
+        if (liveT >= 2 && liveT > liveCt && liveCt is >= 1 and <= 3) return 2;
+        if (liveCt >= 2 && liveCt > liveT && liveT is >= 1 and <= 3) return 3;
+        return null;
+    }
+
+    public static int HuntCount(int own, int enemy)
+    {
+        if (own <= 1 || enemy <= 0 || enemy > 3 || own <= enemy) return 0;
+        return Math.Min(3, Math.Min(own - 1, enemy + 1));
+    }
+
+    public static HuntArea PickHuntArea(Vector3 from, IReadOnlyList<Vector3> known, IReadOnlyList<Vector3> reserved)
+    {
+        float bestKnown = float.MaxValue;
+        HuntArea? contact = null;
+        if (known != null)
+            foreach (var point in known)
+            {
+                if (reserved != null && reserved.Any(other => Vector3.DistanceSquared(point, other) < 180f * 180f)) continue;
+                float distance = Vector3.DistanceSquared(from, point);
+                if (distance >= bestKnown) continue;
+                bestKnown = distance;
+                contact = new HuntArea(Callout(point) ?? "敌方位置", point, point + new Vector3(0, 0, 62));
+            }
+        if (contact.HasValue) return contact.Value;
+
+        HuntArea best = HuntAreas[0];
+        float bestScore = float.MinValue;
+        foreach (var area in HuntAreas)
+        {
+            if (reserved != null && reserved.Count > 0)
+            {
+                if (reserved.Any(other => Vector3.DistanceSquared(area.Position, other) < 220f * 220f)) continue;
+                float spread = reserved.Min(other => Vector3.DistanceSquared(area.Position, other));
+                float score = spread - Vector3.DistanceSquared(from, area.Position) * 0.22f;
+                if (score > bestScore) { bestScore = score; best = area; }
+            }
+            else
+            {
+                float score = -Vector3.DistanceSquared(from, area.Position);
+                if (score > bestScore) { bestScore = score; best = area; }
+            }
+        }
+        return best;
+    }
 
     private static List<BombResponder> OrderedResponders(IEnumerable<BombResponder> candidates, Vector3 bomb) =>
         candidates.Where(candidate => candidate.Available)

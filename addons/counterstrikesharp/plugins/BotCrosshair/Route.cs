@@ -254,6 +254,10 @@ internal sealed class Reports
         return Dust2.PressuredSite(a, inA, b, inB);
     }
 
+    public Vector3[] RecentPositions(byte team, float now, float maxAge = 12f) =>
+        seen.Where(entry => entry.Key.Team == team && now - entry.Value.Time >= 0 && now - entry.Value.Time <= maxAge)
+            .OrderByDescending(entry => entry.Value.Time).Select(entry => entry.Value.Point).ToArray();
+
     public int CountNear(byte team, Vector3 point, float now, float range, float age) =>
         seen.Count(contact => contact.Key.Team == team && now - contact.Value.Time <= age &&
             Vector3.DistanceSquared(contact.Value.Point, point) < range * range);
