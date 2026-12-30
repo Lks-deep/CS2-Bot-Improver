@@ -45,19 +45,53 @@ internal sealed partial class RecordedRoutes
         return best;
     }
 
-    // A bot can use an opening recorded at its own spawn.
-    public Entry? AtSpawn(int team, Vector3 pos)
+    private static float SpawnTravel(Opening opening)
     {
-        Opening? best = null;
+        float farthest = 0;
+        foreach (var frame in opening.Run.Frames)
+            farthest = MathF.Max(farthest, Vector3.Distance(frame.Pos,opening.Spawn));
+        return farthest;
+    }
+
+    // A bot can use an opening recorded at its own spawn. During normal play,
+    // prefer substantial routes recorded from that position and rotate among
+    // compatible full runs instead of choosing a short interrupted fragment.
+    public Entry? AtSpawn(int team, Vector3 pos, Random? variation = null)
+    {
+        if (variation == null)
+        {
+            Opening? legacy = null;
+            float nearestLegacy = 44*44;
+            foreach (var opening in starts)
+            {
+                float distance = Vector3.DistanceSquared(pos,opening.Run.Frames[0].Pos);
+                if (team != opening.Team || distance > nearestLegacy || Math.Abs(pos.Z-opening.Spawn.Z)>12) continue;
+                if (legacy != null && distance == nearestLegacy && opening.Run.Frames.Length <= legacy.Run.Frames.Length) continue;
+                legacy = opening;
+                nearestLegacy = distance;
+            }
+            return legacy == null ? null : new Entry(legacy.Run,0);
+        }
+        var compatible = new List<(Opening Run,float Distance,float Travel,float Duration)>();
         float nearest = 44*44;
         foreach (var opening in starts)
         {
             float distance = Vector3.DistanceSquared(pos,opening.Run.Frames[0].Pos);
-            if (team != opening.Team || distance > nearest || Math.Abs(pos.Z-opening.Spawn.Z)>12) continue;
-            if (best != null && distance == nearest && opening.Run.Frames.Length <= best.Run.Frames.Length) continue;
-            best = opening;
-            nearest = distance;
+            if (team != opening.Team || distance > 44*44 || Math.Abs(pos.Z-opening.Spawn.Z)>12) continue;
+            if (distance < nearest) nearest = distance;
+            float duration = opening.Run.Frames[^1].Time - opening.Run.Frames[0].Time;
+            compatible.Add((opening,distance,SpawnTravel(opening),duration));
         }
-        return best == null ? null : new Entry(best.Run,0);
+        var matching = compatible.Where(option => option.Distance <= nearest + 5*5 && option.Duration >= 1.2f).ToArray();
+        float bestTravel = matching.Length == 0 ? 0 : matching.Max(option => option.Travel);
+        if (bestTravel >= 420f)
+        {
+            var full = matching.Where(option => option.Travel >= bestTravel * 0.72f)
+                .OrderByDescending(option => option.Travel).Take(8).ToArray();
+            if (full.Length > 0) return new Entry(full[variation.Next(full.Length)].Run.Run,0);
+        }
+        if (matching.Length == 0) return null;
+        var fallback = matching.OrderByDescending(option => option.Travel).ThenByDescending(option => option.Run.Run.Name).Take(4).ToArray();
+        return new Entry(fallback[variation.Next(fallback.Length)].Run.Run,0);
     }
 }

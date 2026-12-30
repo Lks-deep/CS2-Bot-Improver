@@ -50,7 +50,7 @@ namespace BotUpdater
             var saved = StudioSettings.Load(settingsPath);
             record.Checked = saved.RecordHabits; apply.Checked = saved.ApplyHabits; freeze.Checked = saved.FreezeHabits;
             AddOption(settings, record, 42, "保存走位、视角和按键。每张地图最多自动录 48 段。");
-            AddOption(settings, apply, 76, "位置和武器匹配时，人机会参考走位和瞄点。");
+            AddOption(settings, apply, 76, "打开后，同出生位的人机会优先复刻你的路线和视角；没有录到的位置自动按站位分路。");
             AddOption(settings, freeze, 110, "录下倒计时的转头、切枪和蹲起，由一名人机模仿。");
             var save = StudioTheme.Button("保存开关", true);
             StudioTheme.Put(settings, save, 0, 147, 112, 29);
@@ -59,6 +59,7 @@ namespace BotUpdater
                 try {
                     var value = StudioSettings.Load(settingsPath);
                     value.RecordHabits = record.Checked; value.ApplyHabits = apply.Checked; value.FreezeHabits = freeze.Checked;
+                    value.MigrateLearningRoutes();
                     StudioSettings.SaveFile(settingsPath,StudioSettings.Serialize(value));
                     libraryNotice.Text = "录制开关已保存，下回合载入。";
                     save.Text = "已保存";

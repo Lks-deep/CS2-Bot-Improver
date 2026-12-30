@@ -44,6 +44,7 @@ namespace BotStudio
         public Loadout LocalPlayer { get; set; }
         public bool RecordHabits { get; set; }
         public bool ApplyHabits { get; set; }
+        public bool LearningRouteMigrated { get; set; }
         public bool FreezeHabits { get; set; }
         public bool LocalPlayerSkins { get; set; }
         public Dictionary<string, Loadout> Profiles { get; set; }
@@ -74,6 +75,14 @@ namespace BotStudio
         }
 
         public int Value(string key) { return TuningCatalog.Read(Tuning, key); }
+
+        public bool MigrateLearningRoutes()
+        {
+            if (!ApplyHabits || LearningRouteMigrated) return false;
+            LearningRouteMigrated = true;
+            if (Value("OpeningSource") == 0) Tuning["OpeningSource"] = 2;
+            return true;
+        }
 
         public Loadout Resolve(string name)
         {

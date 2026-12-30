@@ -359,6 +359,11 @@ public sealed partial class BotCrosshair
         {
             string path = Path.GetFullPath(Path.Combine(ModuleDirectory, "../../data/BotCrosshair/studio.json"));
             studio = StudioSettings.Load(path);
+            // Versions before 2.26 let the global "learn" switch stay on while
+            // the route selector defaulted to native openings, so recordings
+            // silently never ran. Move that one-time legacy state to mimic mode.
+            if (studio.MigrateLearningRoutes())
+                StudioSettings.SaveFile(path, StudioSettings.Serialize(studio));
         }
         catch (Exception ex)
         {

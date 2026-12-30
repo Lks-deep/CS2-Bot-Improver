@@ -42,7 +42,7 @@ namespace BotStudio
             new TuningParameter("AimAcceleration", Combat, PreAim, "准心转动时起步有多快", "°/s²", 250, 4000, 1550, 25, "调高会更快从慢速转向加到全速。调低让准心起步更缓。自定义交火时，见敌后的转头也受它影响。"),
             new TuningParameter("PreAimSpeed", Combat, PreAim, "提前瞄路口时转头有多快", "°/s", 35, 250, 112, 1, "还没看见敌人时，准心在可能出人的路口之间转动。数值越高，换看的速度越快。"),
             new TuningParameter("PreAimCone", Combat, PreAim, "提前找瞄点时能看多宽", "°", 18, 75, 44, 1, "调高可以把更偏向侧面的路口选作瞄点。调低时更常在当前视线附近找位置。"),
-            new TuningParameter("OpeningSource", Tactics, Opening, "开局按哪套路线走", "", 0, 2, 0, 1, "原作者路线由游戏寻路。Studio 自定义分路用于沙二。模仿玩家路线需启用学习，有匹配出生点录制的人机才会照着走。"),
+            new TuningParameter("OpeningSource", Tactics, Opening, "开局按哪套路线走", "", 0, 2, 0, 1, "原作者路线由游戏寻路。Studio 自定义分路按出生位分工。打开学习后会自动切到模仿玩家路线：有匹配录制的人机复刻你的整段操作，其余人机按站位分路继续走。"),
             new TuningParameter("Aggression", Tactics, Plans, "开局更爱抢点还是先观察", "%", 0, 100, 44, 1, "调高更喜欢快攻和抢 A 大，调低更喜欢先看路口、等消息再推进。人数和之前的打法也会影响这局怎么走。"),
             new TuningParameter("EcoBRush", Tactics, Plans, "没钱买好枪时有多爱冲 B", "%", 0, 100, 65, 1, "进攻方钱少时，调高会更常全队快速打 B。具体这一局仍会参考人数和前几局的战术。"),
             new TuningParameter("OpeningHold", Tactics, Plans, "先守住路口多久再走", "ms", 600, 6000, 2800, 50, "选到保守打法时，人机先瞄着路口看一会儿。调高会多等一会儿，调低会更早往前走。"),

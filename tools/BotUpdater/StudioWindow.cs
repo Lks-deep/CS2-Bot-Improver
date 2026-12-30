@@ -14,8 +14,8 @@ using Timer = System.Windows.Forms.Timer;
 [assembly: System.Reflection.AssemblyTitle("CS2 Bot Studio 2.0")]
 [assembly: System.Reflection.AssemblyProduct("CS2 Bot Studio")]
 [assembly: System.Reflection.AssemblyCompany("Lks-deep")]
-[assembly: System.Reflection.AssemblyVersion("2.25.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.25.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.26.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.26.0.0")]
 
 namespace BotUpdater
 {
@@ -391,8 +391,14 @@ namespace BotUpdater
             StudioSettings value;
             try { value = StudioSettings.Load(Path.Combine(game, StudioSettings.PathInGame)); }
             catch (Exception ex) { status.Text = ex.Message; value = new StudioSettings(); }
+            bool migratedLearning = value.MigrateLearningRoutes();
             foreach (var view in tuning.Values) view.Load(value);
             SetOverview(value);
+            if (migratedLearning && !Running())
+            {
+                try { StudioSettings.SaveFile(Path.Combine(game, StudioSettings.PathInGame), StudioSettings.Serialize(value)); }
+                catch (Exception ex) { status.Text = "学习路线将在启动独立副本时保存：" + ex.Message; }
+            }
         }
 
         private void SetOverview(StudioSettings value)

@@ -45,41 +45,67 @@ internal static class RouteChecks
     {
         var tSpawns = new OpeningSpawn[]
         {
-            new(5, new(-570, -800, 110)),
-            new(1, new(220, -670, 105)),
-            new(2, new(90, -710, 100)),
-            new(4, new(-400, -720, 100)),
-            new(3, new(-220, -700, 105))
+            new(1, new(-1141, -808, 117)),
+            new(2, new(-696, -807, 117)),
+            new(3, new(-761, -836, 117)),
+            new(4, new(-858, -738, 117)),
+            new(5, new(-657, -756, 120))
         };
         var defaultPlan = DustOpenings.Assign(2, DustPlan.Default, tSpawns);
-        Expect(defaultPlan.Count == 5 && defaultPlan[1].Name == "抢 A 大" && defaultPlan[5].Name == "摸 B 洞",
-            "Dust II T: Long and B slots are chosen from actual positions");
-        Expect(defaultPlan[2].Name == "跟 A 大" && defaultPlan[3].Name == "控中路", "Dust II default includes a second Long player and Mid coverage");
+        Expect(defaultPlan.Count == 5 &&
+            defaultPlan.Values.Count(r => r.Name.Contains("A 大")) == 2 &&
+            defaultPlan.Values.Count(r => r.Name.Contains("B 洞")) == 2 &&
+            defaultPlan.Values.Count(r => r.Name.Contains("中")) == 1,
+            "Dust II T default: two Long, two B tunnel and one Mid role");
+        Expect(defaultPlan[5].Name == "抢 A 大" && defaultPlan[2].Name == "跟 A 大" &&
+            defaultPlan[1].Name == "摸 B 洞" && defaultPlan[4].Name == "B 洞跟进" && defaultPlan[3].Name == "控中路",
+            "Dust II T roles follow each spawn's side instead of selecting the same player for every role");
         var longPlan = DustOpenings.Assign(2, DustPlan.Long, tSpawns);
-        Expect(longPlan[2].Name == "跟 A 大" && longPlan[3].Name == "控中路" && longPlan[5] == defaultPlan[5],
-            "Dust II T Long pressure still covers Mid and B, with the third spawn going Mid");
+        Expect(longPlan.Values.Count(r => r.Name.Contains("A 大")) == 4 && longPlan[3].Name == "控中路",
+            "Dust II T Long pressure sends four to A Long and leaves the middle spawn on Mid");
         var ctSpawns = new OpeningSpawn[]
         {
-            new(1, new(130, 2260, -98)), new(5, new(-480, 2200, -115)),
-            new(3, new(-140, 2220, -117)), new(2, new(35, 2285, -105)),
-            new(4, new(-250, 2200, -110))
+            new(1, new(351, 2353, -120)), new(2, new(334, 2434, -120)),
+            new(3, new(258, 2481, -121)), new(4, new(182, 2439, -121)),
+            new(5, new(160, 2370, -120))
         };
-        var defense = DustOpenings.Assign(3, DustPlan.Long, ctSpawns);
-        Expect(defense[1].Name == "抢 A 大" && defense[3].Name == "看中门" && defense[5].Name == "守 B",
-            "Dust II CT: fastest Long, third Mid, B-side defender");
-        Expect(DustOpenings.Assign(3, DustPlan.Default, ctSpawns)[3].Name == "守 A 小", "Alternative CT third spawn takes Short");
-        Expect(DustOpenings.Assign(3, DustPlan.Default, new[] { ctSpawns[1] })[5].Name == "守 B",
+        var defense = DustOpenings.Assign(3, DustPlan.Default, ctSpawns);
+        Expect(defense.Count == 5 && defense.Values.Count(r => r.Name.Contains("A 大")) == 2 &&
+            defense.Values.Count(r => r.Name.Contains("B")) == 2 && defense.Values.Count(r => r.Name.Contains("中")) == 1,
+            "Dust II CT default: two A Long, two B and one Mid");
+        Expect(defense[1].Name == "抢 A 大" && defense[2].Name == "补 A 大" && defense[3].Name == "看中门" &&
+            defense[4].Name == "守 B 门补防" && defense[5].Name == "守 B",
+            "Dust II CT maps each of the five actual spawn positions to its own station");
+        var sixSpawns = ctSpawns.Append(new OpeningSpawn(6, new(421, 2288, -119))).ToArray();
+        var sixDefense = DustOpenings.Assign(3, DustPlan.Default, sixSpawns.Take(5), humanSpawn: new(421,2288,-119));
+        Expect(sixDefense.Count == 5 &&
+            sixDefense.Values.Count(r => r.Name.Contains("A 大")) == 2 &&
+            sixDefense.Values.Count(r => r.Name.Contains("B")) == 2 && sixDefense.Values.Count(r => r.Name.Contains("中")) == 1,
+            "With a sixth A-side human, five CT bots still cover the remaining 3-Long/2-B/1-Mid slots");
+        var tHumanLong = DustOpenings.Assign(2, DustPlan.Long, tSpawns.Where(spawn => spawn.Slot != 1),
+            humanSpawn: tSpawns[0].Position);
+        Expect(tHumanLong.Count == 4 && tHumanLong.Values.All(role => role.Name.Contains("A 大")),
+            "A human on the B side still lets four bots take the four-part A Long attack");
+        var longDefense = DustOpenings.Assign(3, DustPlan.Long, ctSpawns);
+        Expect(longDefense.Values.Count(r => r.Name.Contains("A 大")) == 3 && longDefense.Values.Count(r => r.Name.Contains("B")) == 1 &&
+            longDefense.Values.Count(r => r.Name.Contains("中")) == 1,
+            "Dust II CT Long shifts one B-side bot onto A Long while keeping a middle watcher");
+        Expect(DustOpenings.Assign(3, DustPlan.Default, new[] { ctSpawns[4] })[5].Name == "守 B",
             "A lone CT near B gets the B opening");
         var delayed = DustOpenings.Assign(2, DustPlan.DelayedLong, tSpawns);
-        Expect(delayed[1].Pause > 2f && delayed[1].Second.HasValue, "Delayed Long reserves a covered wait before taking doors");
+        Expect(delayed.Values.Any(role => role.Name.Contains("第二时间") && role.Pause > 2f && role.Second.HasValue),
+            "Delayed Long reserves a covered wait before taking doors");
         var split = DustOpenings.Assign(2, DustPlan.MidToB, tSpawns);
-        Expect(split[2].Target != split[5].Target && split[2].Via != split[5].Via && split[2].Second.HasValue,
-            "Mid-to-B and upper tunnels have separate approaches to the same site");
+        Expect(split.Count == 5 && split.Values.Select(role => role.Target).Distinct().Count() == 5 &&
+            split.Values.Any(role => role.Name == "B 洞跟进") &&
+            split.Values.Count(role => role.Name.Contains("中")) == 2,
+            "Mid-to-B sends two from Mid and two from B tunnel, all to separate destinations");
         var rush = DustOpenings.Assign(2, DustPlan.BRush, tSpawns);
-        Expect(rush.Count == 5 && rush.Values.All(role => role.Name.StartsWith("冲 B 洞")) && rush[5].Call != null,
+        Expect(rush.Count == 5 && rush.Values.All(role => role.Name.StartsWith("冲 B 洞")) && rush.Values.Any(role => role.Call != null),
             "Low-economy B rush sends the entire lineup, led by the closest spawn");
         var holdPlan = DustOpenings.Assign(2, DustPlan.Conservative, tSpawns, hold: 4.5f);
-        Expect(holdPlan[1].Pause == 4.5f && holdPlan[1].HoldFocus.HasValue && holdPlan[5].HoldFocus.HasValue,
+        Expect(holdPlan.Count == 5 && holdPlan.Values.All(role => role.Pause == 4.5f) &&
+            holdPlan.Values.Count(role => role.HoldFocus.HasValue) >= 3,
             "Conservative openers hold separate known angles for the configured time");
         var random = new Random(53);
         var selected = new HashSet<DustPlan>();
@@ -98,8 +124,7 @@ internal static class RouteChecks
             Expect(roles.Select(r => r.Target).Distinct().Count() == 5, $"T {plan} five distinct destinations");
             roles = DustOpenings.Assign(3, plan, ctSpawns).Values;
             Expect(roles.Select(r => r.Target).Distinct().Count() == 5, $"CT {plan} five distinct destinations");
-        }
-        Expect(!DustOpenings.QuietApproach(0.4f, true, 100) && !DustOpenings.QuietApproach(6, false, 100) &&
+        }        Expect(!DustOpenings.QuietApproach(0.4f, true, 100) && !DustOpenings.QuietApproach(6, false, 100) &&
             DustOpenings.QuietApproach(6, true, 100), "Quiet entry only on the final approach after rollout");
         var warnings = new Reports();
         warnings.Warn(3, new(320, 320, 0), 5, false);
@@ -109,11 +134,12 @@ internal static class RouteChecks
         warnings.Warn(2, deathLocation, 11, true);
         Expect(warnings.Caution(2, deathLocation, 14).HasValue && warnings.Caution(2, deathLocation, 16) == null &&
             warnings.LongCount(2, 12) == 0, "Friendly death memory cannot identify an enemy");
-        Expect(defaultPlan[5].Entry == DustOpenings.UpperTunnelEntry && rush.Values.All(r => r.Entry == DustOpenings.UpperTunnelEntry),
+        Expect(defaultPlan.Values.Where(r => r.Name.Contains("B 洞")).All(r => r.Entry == DustOpenings.UpperTunnelEntry) &&
+            rush.Values.All(r => r.Entry == DustOpenings.UpperTunnelEntry),
             "Default B and eco B have an upper-tunnel entry before the site");
-        Expect(defaultPlan[4].Entry == DustOpenings.OutsideMid && defaultPlan[3].Entry == DustOpenings.OutsideMid &&
-            !DustOpenings.AwpSpawn(tSpawns[0].Position), "Middle and Short approach from outside; rear spawn cannot take the suicide AWP route");
-        Expect(defense[5].Entry == DustOpenings.CtRamp, "B defender enters from CT ramp");
+        Expect(defaultPlan.Values.Single(r => r.Name == "控中路").Entry == DustOpenings.OutsideMid &&
+            !DustOpenings.AwpSpawn(tSpawns[0].Position), "Mid approaches from outside; the far rear spawn cannot take the suicide AWP route");
+        Expect(defense.Values.Where(r => r.Name.Contains("B")).All(r => r.Entry == DustOpenings.CtRamp), "Both B defenders enter from CT ramp");
         Expect(Enumerable.Range(0, 500).All(_ => DustOpenings.Pick(2, 5, true, 90, 100, DustPlan.BRush, null, random)
             is not (DustPlan.BRush or DustPlan.MidToB)), "Rush B cannot be followed by another B execute");
         var sightings = new Reports();
@@ -152,11 +178,14 @@ internal static class RouteChecks
                         throw new InvalidOperationException($"Unassigned bot: {side} {plan} {count}");
                 }
         Expect(true, "Both teams assign every slot across six plans and one to ten bots");
-        var execute = DustOpenings.Assign(2, DustPlan.Long, tSpawns);
-        DustOpenings.AssignLongUtility(execute, 2, (slot, def) => (slot, def) is (4, 43) or (3, 46));
-        Expect(execute[4].Grenade == 43 && execute[3].Grenade == 46 && execute[5] == defaultPlan[5] &&
-            execute[1].Pause == 0 && execute[2].Pause == 0 && Dust2.Callout(execute[1].Target) == "A 大大坑",
-            "Rear flash and fire use inventory, both entries advance, the pit and B anchor are assigned");
+        var execute = DustOpenings.Assign(2, DustPlan.SplitA, tSpawns);
+        int rearFlash = execute.Single(pair => pair.Value.Name == "A 小").Key;
+        int rearFire = execute.Single(pair => pair.Value.Name == "跟 A 小").Key;
+        DustOpenings.AssignLongUtility(execute, 2, (slot, def) => (slot, def) is var (s, d) &&
+            (s == rearFlash && d == 43 || s == rearFire && d == 44));
+        Expect(execute[rearFlash].Grenade == 43 && execute[rearFire].Grenade == 44 &&
+            execute.Values.Any(role => role.Name == "抢 A 大") && execute.Values.Count(role => role.Name.Contains("A 小")) == 0,
+            "Rear players can take a flash or fire support while both Long entries advance");
         var trio = DustOpenings.Assign(3, DustPlan.Long, ctSpawns.Take(3));
         DustOpenings.AssignLongUtility(trio, 3, (_, def) => def == 43);
         Expect(trio.Values.Count(r => r.Grenade == 43) == 1 && trio.Values.Any(r => r.Name == "补 A 大"),

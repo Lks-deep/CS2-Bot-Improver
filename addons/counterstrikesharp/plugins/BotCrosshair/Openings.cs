@@ -39,6 +39,12 @@ internal static class DustOpenings
         new(905, 1033, 4), Call: "我先出 A 大，去争大坑。", Timeout: 20f);
     private static readonly OpeningRoute TLongSupport = new("跟 A 大", new(1271, 949, 2), LongDoors,
         new(811, 977, 3), Call: "我跟第二身位，帮你补枪。", Timeout: 20f);
+    private static readonly OpeningRoute TLongThird = new("A 大第三身位", new(1370, 1190, 3),
+        Call: "我跟紧前两个人，留下补枪距离。", Timeout: 20f);
+    private static readonly OpeningRoute TLongBackup = new("A 大后点补枪", new(1115, 1110, 3),
+        Call: "我手里没闪，就跟在后面补枪。", Timeout: 20f);
+    private static readonly OpeningRoute TBFollow = new("B 洞跟进", new(-1810, 2025, 5), Via: TunnelMouth, Entry: UpperTunnelEntry,
+        Call: "我跟进 B 洞，和前面的人错开位置。", Timeout: 22f);
     private static readonly OpeningRoute TShort = new("A 小", new(317, 1787, 88), new(239, 1473, 3), Entry: OutsideMid);
     private static readonly OpeningRoute TShortSupport = new("跟 A 小", new(239, 1473, 3), Entry: OutsideMid);
     private static readonly OpeningRoute TMid = new("控中路", new(-468, 1296, -118), Entry: OutsideMid);
@@ -93,6 +99,7 @@ internal static class DustOpenings
     private static readonly OpeningRoute CtLong = new("抢 A 大", new(1326, 1213, -2), LongCross,
         Call: "我抢 A 大，后面有闪可以给我反清。", HoldFocus: new(905, 1033, 66));
     private static readonly OpeningRoute CtLongSupport = new("补 A 大", new(1408, 1472, -7), LongCross, HoldFocus: new(905, 1033, 66));
+    private static readonly OpeningRoute CtLongThird = new("A 大后点补位", new(1148, 2055, 8), HoldFocus: new(905, 1033, 66), Call: "我在 A 大后点补位，留出前两个人。");
     private static readonly OpeningRoute CtShort = new("守 A 小", new(425, 2222, 99), HoldFocus: new(350, 2000, 161));
     private static readonly OpeningRoute CtMid = new("看中门", new(-533, 2106, -119), HoldFocus: new(-481, 1758, -58));
     private static readonly OpeningRoute CtB = new("守 B", new(-1936, 2208, 3), BDoors, HoldFocus: new(-2003, 1788, 95), Entry: CtRamp);
@@ -150,127 +157,198 @@ internal static class DustOpenings
 
     public static string Name(byte team, DustPlan plan) => (team, plan) switch
     {
-        (2, DustPlan.Long) => "先抢 A 大，中路和 B 洞留人",
-        (2, DustPlan.DelayedLong) => "A 大第二时间，中路先控图",
-        (2, DustPlan.MidToB) => "中路夹 B，B 洞配合",
-        (2, DustPlan.Conservative) => "先慢排架枪，等对面露信息",
+        (2, DustPlan.Long) => "四人打 A 大，留一人中路接应",
+        (2, DustPlan.DelayedLong) => "A 大第二时间，B 洞与中路先控图",
+        (2, DustPlan.MidToB) => "A 门有人断后，B 洞与中门夹 B",
+        (2, DustPlan.Conservative) => "A 大与 B 洞先架住，另一路看信息再走",
         (2, DustPlan.BRush) => "经济局，抱团 Rush B",
-        (2, DustPlan.SplitA) => "A 大两人先控门，A 小两人分路夹 A",
-        (2, _) => "开局默认，分路控图",
-        (3, DustPlan.Long) => "多一人补 A 大",
-        (3, DustPlan.DelayedLong) => "A 小拿信息",
-        (3, DustPlan.MidToB) => "中门拿信息",
-        (3, DustPlan.Conservative) => "稳住第一道交汇口",
-        _ => "开局各守交汇口"
+        (2, DustPlan.SplitA) => "A 大两人，A 小两人，中路接应",
+        (2, _) => "常规进攻：A 大两人、B 洞两人、中路一人",
+        (3, DustPlan.Long) => "多一人守 A 大，B 点双人，中路观察",
+        (3, DustPlan.DelayedLong) => "A 小先拿信息，B 点与中路稳住",
+        (3, DustPlan.MidToB) => "B 门双人，中门观察，A 小补位",
+        (3, DustPlan.Conservative) => "A 大、B 点和中路先站住各自交汇口",
+        _ => "常规防守：A 大三人、B 点两人、中路一人"
     };
 
+    private static int RoleLane(OpeningRoute route)
+    {
+        if (route.Name.Contains("中")) return 2;
+        if (route.Name.Contains("B")) return 1;
+        if (route.Name.Contains("A 小")) return 2;
+        return 0;
+    }
+
+    private static int SpawnLane(bool ct, Vector3 spawn)
+    {
+        if (ct) return spawn.X >= 300 ? 0 : spawn.X <= 195 ? 1 : 2;
+        return spawn.X >= -730 ? 0 : spawn.X <= -820 ? 1 : 2;
+    }
+
+    private static Vector3 Anchor(OpeningRoute route) => route.Entry ?? route.Via ?? route.Target;
+
+    private static List<OpeningRoute> PlannedRoles(bool ct, DustPlan plan, int count, float hold, float delay,
+        OpeningRoute ctEntry, OpeningRoute ctTrade)
+    {
+        var roles = new List<OpeningRoute>();
+        if (ct)
+        {
+            int longCount = plan == DustPlan.Long ? (count >= 5 ? 3 : count >= 2 ? 2 : 1)
+                : count >= 6 ? 3 : count >= 4 ? 2 : 1;
+            int bCount = plan == DustPlan.Long ? (count >= 6 ? 2 : count >= 4 ? 1 : 0)
+                : count >= 5 ? 2 : count >= 2 ? 1 : 0;
+            bool conservative = plan == DustPlan.Conservative;
+            var lead = conservative ? ctEntry with { Pause = hold } : ctEntry;
+            var trade = conservative ? ctTrade with { Pause = hold } : ctTrade;
+            var third = conservative ? CtLongThird with { Pause = hold } : CtLongThird;
+            var b = plan == DustPlan.MidToB ? CtB : conservative ? CtB with { Pause = hold } : CtB;
+            var back = conservative ? CtBDoors with { Pause = hold } : CtBDoors;
+            var mid = plan == DustPlan.MidToB ? CtMidPush : conservative ? CtMid with { Pause = hold } : CtMid;
+            for (int i = 0; i < longCount; i++) roles.Add(i == 0 ? lead : i == 1 ? trade : third);
+            for (int i = 0; i < bCount; i++) roles.Add(i == 0 ? b : back);
+            if (roles.Count < count) roles.Add(mid);
+            if (roles.Count < count) roles.Add(CtShort);
+            if (roles.Count < count) roles.Add(CtMidPush);
+        }
+        else
+        {
+            if (plan == DustPlan.BRush && count >= 3)
+            {
+                for (int i = 0; i < count; i++)
+                    roles.Add(RushB with { Name = RushRoles[i % RushRoles.Length], Target = RushPositions[i % RushPositions.Length], Call = i == 0 ? "经济局走 B 洞，我第一个进，跟我补枪。" : null });
+                return roles;
+            }
+            if (plan == DustPlan.SplitA && count >= 4)
+            {
+                roles.AddRange([TLong, TLongSupport, TShort, TShortSupport]);
+                if (count >= 5) roles.Add(TMid with { Call = "我控中路，带闪就支援 A 大。" });
+                for (int i = 5; i < count; i++) roles.Add(TShortHold with { Pause = hold });
+                return roles;
+            }
+            if (plan == DustPlan.MidToB && count >= 4)
+            {
+                roles.Add(TLongHold with { Name = "守 A 门断后", Pause = hold });
+                roles.Add(TB);
+                roles.Add(TBFollow);
+                roles.Add(MidB with { Target = new(-1712, 2303, 3), Call = "我从 B 窗近点跟进，别和我挤同一条线。" });
+                roles.Add(MidB with { Name = "中门跟进补枪", Target = new(-1628, 2466, 6), Call = null });
+                if (count >= 6) roles.Add(TShortHold with { Pause = hold });
+                return roles;
+            }
+            if (plan == DustPlan.Conservative)
+            {
+                roles.Add(TLongHold with { Pause = hold });
+                if (count >= 2) roles.Add(TLongSupport with { Pause = hold });
+                if (count >= 4) roles.Add(TMidHold with { Pause = hold });
+                if (count >= 3) roles.Add(TBHold with { Pause = hold });
+                if (count >= 5) roles.Add(TShortHold with { Pause = hold });
+                while (roles.Count < count) roles.Add(TLongThird);
+                return roles;
+            }
+            if (plan == DustPlan.Long)
+            {
+                roles.AddRange([TLong, TLongSupport, TLongThird, LongFlash]);
+                if (count >= 5) roles.Add(TMid);
+                if (count >= 6) roles.Add(TShort);
+                while (roles.Count > count) roles.RemoveAt(roles.Count - 1);
+                while (roles.Count < count) roles.Add(TShortHold with { Pause = hold });
+                return roles;
+            }
+            if (plan == DustPlan.DelayedLong)
+            {
+                roles.Add(DelayedLong with { Pause = delay });
+                if (count >= 2) roles.Add(TLongSupport with { Via = DelayedLong.Via, Second = LongDoors, Pause = delay });
+                if (count >= 4) roles.Add(TLongThird);
+                if (count >= 3) roles.Add(TB);
+                if (count >= 5) roles.Add(TMid);
+                while (roles.Count < count) roles.Add(TShortHold with { Pause = hold });
+                return roles;
+            }
+            // Regular attack: two on Long, two in B tunnels, one controlling Mid.
+            int longCount = count >= 4 ? 2 : 1;
+            int bCount = count >= 5 ? 2 : count >= 2 ? 1 : 0;
+            for (int i = 0; i < longCount; i++) roles.Add(i == 0 ? TLong : TLongSupport);
+            for (int i = 0; i < bCount; i++) roles.Add(i == 0 ? TB : TBFollow);
+            if (roles.Count < count) roles.Add(count >= 6 ? TShort : TMid);
+            if (roles.Count < count) roles.Add(TMid);
+            if (roles.Count < count) roles.Add(TShortHold with { Pause = hold });
+        }
+        while (roles.Count > count) roles.RemoveAt(roles.Count - 1);
+        return roles;
+    }
+
     public static Dictionary<int, OpeningRoute> Assign(byte team, DustPlan plan, IEnumerable<OpeningSpawn> spawns,
-        float hold = 2.8f, float delay = 3f, Random? variation = null)
+        float hold = 2.8f, float delay = 3f, Random? variation = null, Vector3? humanSpawn = null)
     {
         var assignments = new Dictionary<int, OpeningRoute>();
-        // Choose a covered Long setup and a matching trade position for this round.
+        if (team is not (2 or 3)) return assignments;
+        bool ct = team == 3;
+        var pool = spawns.DistinctBy(s => s.Slot).OrderBy(s => s.Slot).ToList();
+        if (pool.Count == 0) return assignments;
+        if (pool.Count == 1 && !humanSpawn.HasValue)
+        {
+            var only = pool[0];
+            int lane = SpawnLane(ct, only.Position);
+            assignments.Add(only.Slot, lane == 1 ? (ct ? CtB : TB) : lane == 2 ? (ct ? CtMid : TMid) : (ct ? CtLong : TLong));
+            return assignments;
+        }
+
         bool playPit = variation?.Next(2) == 1;
-        var ctEntry = playPit ? CtLong with { Target = new(1504,576,-75), Second = new(1408,1472,-7) } : CtLong;
+        var ctEntry = playPit ? CtLong with { Target = new(1504,576,-75), Second = new(1408,1472,-7), HoldFocus = new(1504,576,66) } : CtLong;
         var ctTrade = playPit ? CtLongSupport with { Target = new(1326,1213,-2) } : CtLongSupport;
         if (variation != null)
         {
             hold *= 0.85f + variation.NextSingle() * 0.30f;
             delay *= 0.85f + variation.NextSingle() * 0.30f;
         }
-        if (team is not (2 or 3)) return assignments;
 
-        bool ct = team == 3;
-        var pool = spawns.OrderBy(s => Vector3.DistanceSquared(s.Position, ct ? LongCross : LongDoors))
-            .ThenBy(s => s.Slot).ToList();
-        if (pool.Count < 4 && plan is DustPlan.DelayedLong or DustPlan.MidToB) plan = DustPlan.Default;
-        if (pool.Count == 0) return assignments;
-        if (!ct && plan == DustPlan.SplitA && pool.Count >= 5)
+        int total = pool.Count + (humanSpawn.HasValue ? 1 : 0);
+        var roles = PlannedRoles(ct, plan, total, hold, delay, ctEntry, ctTrade);
+        if (humanSpawn is { } human)
         {
-            OpeningRoute[] lanes = [TLong, TLongSupport, TMid with { Call = "我控中路，带闪就支援 A 大。" },
-                TShort with { Call = "我们两个人走 A 小。" }, TShortSupport];
-            for (int i = 0; i < pool.Count; i++)
-                assignments.Add(pool[i].Slot, i < lanes.Length ? lanes[i] : TBHold);
-            return assignments;
+            int lane = SpawnLane(ct, human);
+            int index = roles.FindIndex(role => RoleLane(role) == lane);
+            if (index < 0) index = roles.Count - 1;
+            if (index >= 0) roles.RemoveAt(index);
         }
-        if (!ct && plan == DustPlan.BRush && pool.Count >= 3)
+
+        var available = pool.ToList();
+        var remainingRoles = new List<OpeningRoute>(roles);
+        // Match each lane's own spawns first. That keeps Long-side spawns on
+        // Long routes, B-side spawns in or near B, and the middle spawn on Mid.
+        // Any extra role then takes the nearest remaining spawn without
+        // leaving a bot on native pathing or piling everyone on one lane.
+        for (int lane = 0; lane < 3; lane++)
         {
-            var line = pool.OrderBy(spawn => Vector3.DistanceSquared(spawn.Position, TunnelMouth)).ToArray();
-            for (int i = 0; i < line.Length; i++)
+            var laneRoles = remainingRoles.Where(role => RoleLane(role) == lane).ToList();
+            var laneSpawns = available.Where(spawn => SpawnLane(ct, spawn.Position) == lane).ToList();
+            int pairs = Math.Min(laneRoles.Count, laneSpawns.Count);
+            for (int i = 0; i < pairs; i++)
             {
-                var route = i == 0 ? RushB with { Call = "经济局走 B 洞，我第一个进，跟我补枪。" } : RushB;
-                assignments.Add(line[i].Slot, route with { Name = RushRoles[i % RushRoles.Length], Target = RushPositions[i % RushPositions.Length] });
+                var role = laneRoles[i];
+                var chosen = laneSpawns.OrderBy(spawn => Vector3.DistanceSquared(spawn.Position, Anchor(role)))
+                    .ThenBy(spawn => spawn.Slot).First();
+                assignments[chosen.Slot] = role;
+                laneSpawns.Remove(chosen);
+                available.Remove(chosen);
+                remainingRoles.Remove(role);
             }
-            return assignments;
         }
-        if (pool.Count == 1)
+        while (available.Count > 0 && remainingRoles.Count > 0)
         {
-            var only = pool[0];
-            bool bSpawn = only.Position.X < (ct ? -260f : -380f);
-            assignments.Add(only.Slot, bSpawn ? (ct ? CtB : TB) : (ct ? CtLong : TLong));
-            return assignments;
+            var role = remainingRoles[0];
+            var chosen = available.OrderBy(spawn => Vector3.DistanceSquared(spawn.Position, Anchor(role)))
+                .ThenBy(spawn => spawn.Slot).First();
+            assignments[chosen.Slot] = role;
+            remainingRoles.RemoveAt(0);
+            available.Remove(chosen);
         }
-
-        var bestLong = pool[0];
-        pool.RemoveAt(0);
-        if (plan == DustPlan.Long && pool.Count <= 2)
-        {
-            assignments.Add(bestLong.Slot, ct ? ctEntry : TLong);
-            assignments.Add(pool[0].Slot, ct ? ctTrade : TLongSupport);
-            if (pool.Count == 2) assignments.Add(pool[1].Slot, ct ? CtMid : TMid);
-            return assignments;
-        }
-        bool pairedDefault = !ct && plan == DustPlan.Default && pool.Count >= 2;
-        var bCandidates = plan == DustPlan.Long || pairedDefault ? pool.Skip(1) : pool;
-        var bestB = bCandidates.MinBy(s => Vector3.DistanceSquared(s.Position, ct ? BDoors : TunnelMouth));
-        pool.Remove(bestB);
-        assignments.Add(bestLong.Slot, (ct, plan) switch
-        {
-            (true, DustPlan.Conservative) => CtLongHold with { Pause = hold },
-            (true, DustPlan.Long) => ctEntry,
-            (true, _) => CtLongHold,
-            (false, DustPlan.DelayedLong) => DelayedLong with { Pause = delay },
-            (false, DustPlan.MidToB) => TLongHold with { Name = "守 A 门断后", Pause = hold },
-            (false, DustPlan.Conservative) => TLongHold with { Pause = hold },
-            (false, DustPlan.Default) when !pairedDefault => TLongHold,
-            _ => TLong
-        });
-        assignments.Add(bestB.Slot, (ct, plan) switch
-        {
-            (true, DustPlan.Conservative) => CtB with { Pause = hold, HoldFocus = new(-2003, 1788, 95) },
-            (true, _) => CtB,
-            (false, DustPlan.MidToB) => UpperB,
-            (false, DustPlan.Conservative) => TBHold with { Pause = hold },
-            _ => TB
-        });
-
-        OpeningRoute[] remaining = (ct, plan) switch
-        {
-            (true, DustPlan.Long) => [ctTrade, CtMid, CtShort],
-            (true, DustPlan.DelayedLong) => [CtMid, CtShortPush, CtShort],
-            (true, DustPlan.MidToB) => [CtShort, CtMidPush, CtBDoors],
-            (true, DustPlan.Conservative) => [CtMid with { Pause = hold, HoldFocus = new(-481, 1758, -58) },
-                CtShort with { Pause = hold, HoldFocus = new(385, 1995, 161) }, CtBDoors],
-            (true, _) => [CtMid, CtShort, CtBDoors],
-            (false, DustPlan.Long) => [TLongSupport, TMid, TShort],
-            (false, DustPlan.Default) when pairedDefault => [TLongSupport, TMid, TShort],
-            (false, DustPlan.DelayedLong) => [TLongSupport with
-                { Via = DelayedLong.Via, Second = LongDoors, Pause = delay }, TMid, TShort],
-            (false, DustPlan.MidToB) => [MidB with { Target = new(-1712, 2303, 3) }, MidB with { Name = "中门跟进补枪", Target = new(-1628, 2466, 6), Call = null }, UpperB with { Name = "B 洞跟进断后", Target = new(-2010, 1964, 5) }],
-            (false, DustPlan.Conservative) => [TMidHold with { Pause = hold }, TShortHold with { Pause = hold },
-                TShortSupport with { Target = new(327, 1386, 4) }],
-            _ => [TMid, TShort, TShortSupport]
-        };
-        if (!pairedDefault && plan == DustPlan.Default && variation?.Next(2) == 1 && pool.Count >= 2)
-            (remaining[0], remaining[1]) = (remaining[1], remaining[0]);
-        OpeningRoute[] reserves = ct ? [CtBDoors, CtShort, CtLongSupport, CtMid]
-            : plan == DustPlan.MidToB ? [UpperB, MidB] : [TShortSupport, TBHold, TLongSupport, TMidHold];
-        for (int i = 0; i < pool.Count; i++)
-        {
-            var route = i < remaining.Length ? remaining[i] : reserves[(i - remaining.Length) % reserves.Length];
-            if (variation != null && route == TLongSupport && variation.Next(2) == 1)
-                route = route with { Target = new(1075, 1051, 3) };
-            assignments.Add(pool[i].Slot, route);
-        }
+        // Extra humans in a LAN room can leave bots unassigned. Reserve roles for
+        // every remaining bot instead of leaving native pathing unassigned.
+        var reserves = ct ? new[] { CtMid, CtLong, CtLongThird, CtB, CtBDoors, CtShort }
+            : new[] { TMid, TShort, TBHold, TLongSupport, TLongThird, TBFollow };
+        for (int i = 0; i < available.Count; i++)
+            assignments[available[i].Slot] = reserves[i % reserves.Length];
         return assignments;
     }
 }

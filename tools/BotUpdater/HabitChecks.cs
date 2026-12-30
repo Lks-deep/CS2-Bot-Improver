@@ -35,6 +35,13 @@ internal static class HabitChecks
                 FormattableString.Invariant($"{i/64f:F5},{i*3},0,0,0,0,192,{(i==130?1:0)},0,0,0,{(i is >= 126 and < 140?43:9001)},1,0"))));
             Check(RecordedRoutes.Load(folder,"de_dust2").AtSpawn(2,new())?.Run.Frames.Length==1900,
                 "An opening keeps the movement after a flash and beyond the old 24-second cutoff");
+            string shortStem=Path.Combine(folder,"de_dust2_partial");
+            File.WriteAllText(shortStem+".meta.json",JsonSerializer.Serialize(info));
+            File.WriteAllLines(shortStem+".csv",new[]{"header"}.Concat(Enumerable.Range(0,260).Select(i =>
+                FormattableString.Invariant($"{i/64f:F5},{i*12},0,0,0,0,200,0,0,0,0,7,1,0"))));
+            Check(RecordedRoutes.Load(folder,"de_dust2").AtSpawn(2,new(),new Random(5))?.Run.Frames.Length==1900,
+                "Live spawn matching prefers a substantial recorded route over a short interrupted fragment");
+            File.Delete(shortStem+".csv"); File.Delete(shortStem+".meta.json");
             File.WriteAllText(stem+".meta.json",JsonSerializer.Serialize(info with { Spawn=new(210,0,0) }));
             Check(RecordedRoutes.Load(folder,"de_dust2").OpeningCount==0,"Reject mid-round continuations");
         }
@@ -54,6 +61,13 @@ internal static class HabitChecks
             Check(old.Allows("Crouch") && old.Warmup,"Old settings retain freeze actions");
             Check(old.Value("OpeningSource")==0 && old.Value("FreezeSweepScale")==100 && !old.FreezeHabits,
                 "Older settings use native openings and preserve the previous sweep amplitude");
+            var legacyLearning=new StudioSettings { ApplyHabits=true };
+            Check(legacyLearning.MigrateLearningRoutes() && legacyLearning.Value("OpeningSource")==2 &&
+                legacyLearning.LearningRouteMigrated && !legacyLearning.MigrateLearningRoutes(),
+                "Old learn-enabled settings migrate once to player-route imitation");
+            legacyLearning.Tuning["OpeningSource"]=0;
+            Check(!legacyLearning.MigrateLearningRoutes() && legacyLearning.Value("OpeningSource")==0,
+                "A route choice made after migration is preserved");
             var preparation=Enumerable.Range(0,512).Select(i=>new FreezeRecording.Frame(i/64f,0,
                 i is >= 128 and < 200 ? 55 : 0,i is >= 155 and < 197 ? 3 : 2,
                 i is >= 162 and < 190,false)).ToArray();

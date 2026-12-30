@@ -293,8 +293,14 @@ public sealed partial class BotCrosshair
             s.View=ReadView(pawn);
             s.Velocity=Vector2.Zero;
             s.Follow=new(entry,goal,now) { FromSpawn=spawn.HasValue };
-            s.Follow.ViewOffset=entry.Run.Frames[entry.Index].View.OffsetTo(s.View);
-            s.Follow.BlendSeconds=Math.Clamp(s.Follow.ViewOffset.Length()/145f,0.12f,0.48f);
+            var recordedView=entry.Run.Frames[entry.Index].View;
+            // A matched spawn recording starts on the exact recorded frame.
+            // Other route fragments blend from the current heading so a corner
+            // pickup never snaps. The controller writes the heading directly.
+            s.Follow.ViewOffset=spawn.HasValue ? Vector2.Zero : recordedView.OffsetTo(s.View);
+            s.Follow.BlendSeconds=s.Follow.ViewOffset==Vector2.Zero ? 0.03f :
+                Math.Clamp(s.Follow.ViewOffset.Length()/255f,0.10f,0.48f);
+            s.View=recordedView;
             routeStarts++;
             LogLearning(slot,s.Follow);
         }
@@ -365,6 +371,29 @@ public sealed partial class BotCrosshair
         var command=ahead*k.Forward+left*k.Left;
         error = Vector3.Lerp(k.Pos, next.Pos, fraction) - pos;
         command+=Vector2.Clamp(new(error.X/48,error.Y/48),new(-0.55f),new(0.55f));
+        // Several bots replaying nearby paths must not run through each other's
+        // backs. Only add a short sideways clearance when a teammate is
+        // directly ahead and close; the recorded path resumes immediately.
+        Vector3 currentVelocity=Position(pawn.AbsVelocity);
+        currentVelocity.Z=0;
+        if (currentVelocity.Length() < 170f)
+        {
+            foreach (var teammate in Utilities.GetPlayers())
+            {
+                if (teammate.Slot == slot || teammate.TeamNum != pawn.TeamNum || !teammate.IsBot ||
+                    !teammate.IsValid || !teammate.PawnIsAlive || teammate.PlayerPawn.Value is not { IsValid:true } other ||
+                    other.AbsOrigin is not { } origin) continue;
+                Vector2 delta=new(origin.X-pos.X,origin.Y-pos.Y);
+                float aheadDistance=Vector2.Dot(delta,ahead);
+                float sideDistance=Vector2.Dot(delta,left);
+                if (aheadDistance is > 8 and < 76 && MathF.Abs(sideDistance) < 23f)
+                {
+                    float slide=(slot & 1) == 0 ? 1f : -1f;
+                    command+=left*(slide*0.72f)-ahead*0.12f;
+                    break;
+                }
+            }
+        }
         float actual=s.View.Yaw*MathF.PI/180;
         ahead=new(MathF.Cos(actual),MathF.Sin(actual));
         left=new(-ahead.Y,ahead.X);

@@ -1,6 +1,7 @@
 param($Metadata, $Options, [string]$Output)
 
-# Preserve the upstream combat, map support and navigation retries.
+# Preserve upstream combat, map support and navigation retries. Restore the
+# original teammate-wait reset so bots do not freeze behind one another.
 $source='addons/counterstrikesharp/plugins/BotState'
 $trees=@([Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText('global using System; global using System.Collections.Generic; global using System.Linq; global using System.IO; global using System.Threading.Tasks;'))
 function Remove-Block($text,$start,$end,[string]$replacement='') {
@@ -38,8 +39,9 @@ foreach($file in Get-ChildItem $source -Filter '*.cs') {
         $s=$s.Replace('                    ResetLookAroundForBot(player);','')
     }
     if($file.Name -eq 'BotState.Behavior.cs') {
+        # Keep the native teammate-wait reset. Without it, several bots wait
+        # behind one another at a corner and never advance into the site.
         $s=Remove-Block $s '        // Always dodge' '        // Teammate Stuck Fix'
-        $s=Remove-Block $s '        // Teammate Stuck Fix' '    }'
     }
     if($file.Name -eq 'BotState.Combat.cs') {
         $s=Remove-Block $s '        if (curIsAttacking && _hasFiredThisAttack.Remove(idx))' '        // Avoid Confusion'

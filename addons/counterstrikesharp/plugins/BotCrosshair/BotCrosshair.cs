@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.25.0";
+    public override string ModuleVersion => "2.26.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -644,7 +644,7 @@ public sealed partial class BotCrosshair : BasePlugin
             var sample = opening.Sample;
             bool safe = studio.Allows("Spawn") && studio.ApplyHabits && !openingThreat && !planted && !rotationTravel &&
                 !orderFocus.HasValue && !opening.Finished && !state.OpeningEnded && state.Action==0 && state.FlashStart==0 &&
-                (sample == null || !bot.IsOpeningDoor && now-openingStarted < 0.38f &&
+                (sample == null || !bot.IsEnemyVisible &&
                     Vector3.DistanceSquared(pos, sample.Value.Run.Frames[0].Pos) <= 44*44);
             if (safe && FollowRoute(slot,state,pawn,bot,pos,opening.Route.Target,
                 weapon.AttributeManager.Item.ItemDefinitionIndex,now,dt,sample))
@@ -662,7 +662,6 @@ public sealed partial class BotCrosshair : BasePlugin
 
                 return;
             }
-            if (now-openingStarted >= 0.38f) opening.Sample = null;
             LeaveRoute(slot,state, safe ? "录制结束或偏离" : "发现危险或战术任务改变");
             if (opening.Learned) EndOpening(slot,state,opening);
             if (nativeOpening && !danger)
