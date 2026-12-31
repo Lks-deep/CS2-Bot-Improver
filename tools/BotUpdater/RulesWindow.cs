@@ -78,9 +78,9 @@ namespace BotUpdater
         private readonly string path;
         private StudioSettings settings;
         private readonly ListView rows = new ListView();
-        private readonly ComboBox category = new ComboBox();
-        private readonly CheckBox removed = new CheckBox { Text = "查看已删除" };
-        private readonly CheckBox freeze = new CheckBox { Text = "准备期动作总开关" };
+        private readonly ComboBox category = new StudioComboBox();
+        private readonly CheckBox removed = new StudioCheckBox { Text = "查看已删除" };
+        private readonly CheckBox freeze = new StudioCheckBox { Text = "准备期动作总开关" };
         private readonly Button action = StudioTheme.Button("删除规则");
         private readonly Label detail = StudioTheme.Label("");
         private readonly Label detailTitle = StudioTheme.Label("规则说明",11,true);
@@ -95,7 +95,7 @@ namespace BotUpdater
             BackColor = StudioTheme.Canvas;
             ForeColor = StudioTheme.Text;
             var filters = new StudioCard { Dock = DockStyle.Top, Height = 53 };
-            var table = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 10, 0, 10), BackColor = StudioTheme.Canvas };
+            var table = new StudioCard { Dock = DockStyle.Fill, Padding = new Padding(8, 12, 8, 12) };
             var explanation = new StudioCard { Dock = DockStyle.Bottom, Height = 119 };
             Controls.Add(table);
             Controls.Add(explanation);
@@ -117,31 +117,31 @@ namespace BotUpdater
             rows.FullRowSelect = true;
             rows.MultiSelect = false;
             rows.HideSelection = false;
-            rows.BackColor = StudioTheme.Card;
+            rows.BackColor = StudioTheme.Input;
             rows.ForeColor = StudioTheme.Text;
-            rows.BorderStyle = BorderStyle.FixedSingle;
             rows.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             rows.Font = StudioTheme.Type(10);
-            StudioTheme.UseDarkChrome(rows);
+            StudioTheme.StyleInput(rows);
             rows.Columns.Add(StudioLocale.Display("使用场景"),110);
             rows.Columns.Add(StudioLocale.Display("行为规则"),320);
             rows.Columns.Add(StudioLocale.Display("当前状态"),210);
             rows.Dock = DockStyle.Fill;
             rows.OwnerDraw = true;
             rows.DrawColumnHeader += delegate(object sender, DrawListViewColumnHeaderEventArgs e) {
-                using(var brush = new SolidBrush(StudioTheme.Control)) e.Graphics.FillRectangle(brush,e.Bounds);
+                using(var brush = new SolidBrush(StudioTheme.CardTop)) e.Graphics.FillRectangle(brush,e.Bounds);
                 TextRenderer.DrawText(e.Graphics,e.Header.Text,rows.Font,
                     new Rectangle(e.Bounds.X+10,e.Bounds.Y,e.Bounds.Width-16,e.Bounds.Height),
                     StudioTheme.Muted,TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             };
             rows.DrawItem += delegate { };
             rows.DrawSubItem += delegate(object sender, DrawListViewSubItemEventArgs e) {
-                Color back = e.Item.Selected ? StudioTheme.Control : StudioTheme.Card;
+                Color back = e.Item.Selected ? StudioTheme.ControlHover : StudioTheme.Input;
                 using(var brush = new SolidBrush(back)) e.Graphics.FillRectangle(brush,e.Bounds);
-                Color ink = e.ColumnIndex == 2 ? (e.SubItem.Text == "可用" ? StudioTheme.Accent : StudioTheme.Muted) : StudioTheme.Text;
+                Color ink = e.ColumnIndex == 2 ? (e.SubItem.Text == "可用" ? StudioTheme.Success : StudioTheme.Muted) : StudioTheme.Text;
                 TextRenderer.DrawText(e.Graphics,StudioLocale.Display(e.SubItem.Text),rows.Font,
                     new Rectangle(e.Bounds.X+10,e.Bounds.Y,e.Bounds.Width-16,e.Bounds.Height),
                     ink,TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                using(var line = new Pen(StudioTheme.BorderSoft)) e.Graphics.DrawLine(line,e.Bounds.Left+10,e.Bounds.Bottom-1,e.Bounds.Right-10,e.Bounds.Bottom-1);
             };
             table.Controls.Add(rows);
             StudioTheme.Stretch(rows,w => {
@@ -211,7 +211,7 @@ namespace BotUpdater
             rows.EndUpdate();
             count.Text = rows.Items.Count + " 条规则";
             action.Text = removed.Checked ? "恢复规则" : "删除规则";
-            action.ForeColor = removed.Checked ? StudioTheme.Accent : StudioTheme.Alert;
+            action.ForeColor = removed.Checked ? StudioTheme.Success : StudioTheme.Alert;
             if (rows.Items.Count != 0)
             {
                 var item=rows.Items[Math.Min(index,rows.Items.Count-1)];

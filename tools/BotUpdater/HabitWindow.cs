@@ -13,11 +13,11 @@ namespace BotUpdater
     internal sealed class HabitWindow : Panel
     {
         private readonly string folder, settingsPath;
-        private readonly ComboBox clips = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        private readonly CheckBox record = new CheckBox { Text = "自动录制我的游戏操作" }, apply = new CheckBox { Text = "允许人机学习录制内容" };
-        private readonly CheckBox freeze = new CheckBox { Text = "录制并复刻我的准备动作" };
+        private readonly ComboBox clips = new StudioComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly CheckBox record = new StudioCheckBox { Text = "自动录制我的游戏操作" }, apply = new StudioCheckBox { Text = "允许人机学习录制内容" };
+        private readonly CheckBox freeze = new StudioCheckBox { Text = "录制并复刻我的准备动作" };
         private readonly ToolTip help = new ToolTip();
-        private readonly TrackBar timeline = new TrackBar { TickStyle = TickStyle.None };
+        private readonly StudioScrubber timeline = new StudioScrubber();
         private readonly Panel plot = new StudioCard();
         private readonly Label detail = StudioTheme.Label("",10);
         private readonly Label libraryNotice = StudioTheme.Help("完成本地对局后点击刷新，选择片段查看录制内容。");

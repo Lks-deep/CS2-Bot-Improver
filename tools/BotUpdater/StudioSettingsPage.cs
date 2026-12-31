@@ -16,10 +16,10 @@ namespace BotUpdater
         {
             var value = StudioLanguage.Load(path);
             var card = AddSection("语言", "软件界面下次打开时换语言。游戏语言只用于从 Studio 启动的独立 CS2。", 268);
-            var display = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            var display = new StudioComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             display.Items.AddRange(new object[] { "简体中文", "繁體中文", "English" });
             display.SelectedIndex = value.Interface == "tchinese" ? 1 : value.Interface == "english" ? 2 : 0;
-            var game = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FormattingEnabled = true };
+            var game = new StudioComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FormattingEnabled = true };
             game.Items.AddRange(StudioLanguage.GameNames.Cast<object>().ToArray());
             game.SelectedIndex = Math.Max(0, Array.IndexOf(StudioLanguage.GameCodes, value.Game));
             StudioTheme.Put(card, StudioTheme.Label("软件界面", 10, true), 18, 98, 150, 28);
@@ -122,13 +122,13 @@ namespace BotUpdater
                 {
                     var label = StudioTheme.Label(rule.Name, 10, true);
                     var help = StudioTheme.Help(rule.Help);
-                    var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+                    var mode = new StudioComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
                     mode.Items.Add("沿用游戏模式");
                     if (rule.Max == 1) mode.Items.AddRange(new object[] { "关闭", "开启" });
                     else if (rule.Key == "mp_free_armor")
                         mode.Items.AddRange(new object[] { "不送护甲", "只送防弹衣", "送防弹衣和头盔" });
                     else mode.Items.Add("自己设置");
-                    var number = new NumericUpDown { Minimum = rule.Min, Maximum = rule.Max, Value = rule.Default };
+                    var number = new StudioNumericUpDown { Minimum = rule.Min, Maximum = rule.Max, Value = rule.Default };
                     var separator = new Panel { BackColor = StudioTheme.Border };
                     StudioTheme.Put(card, label, 16, top, 250, 24);
                     StudioTheme.Put(card, help, 16, top + 25, 330, 31);

@@ -39,7 +39,7 @@ namespace BotUpdater
                 scale = entry.Unit == "ms" ? 1000m : entry.Key == "AimFocusInitial" ? 100m : 1m;
                 if (entry.Max == 1 || entry.Key == "OpeningSource")
                 {
-                    choice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = label, AccessibleDescription = description };
+                    choice = new StudioComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = label, AccessibleDescription = description };
                     for (int i = entry.Min; i <= entry.Max; i++) choice.Items.Add(StudioLocale.Display(TuningCatalog.Display(entry, i)));
                     StudioTheme.Put(this, choice, 0, 8, 200, 26);
                     choice.DropDownHeight = choice.Items.Count * choice.ItemHeight + 4;
@@ -49,7 +49,7 @@ namespace BotUpdater
                 else
                 {
                     slider = new StudioSlider(entry.Min, entry.Max, entry.Step) { AccessibleName = label, AccessibleDescription = description };
-                    number = new NumericUpDown { Minimum = entry.Min / scale, Maximum = entry.Max / scale, Increment = entry.Step / scale,
+                    number = new StudioNumericUpDown { Minimum = entry.Min / scale, Maximum = entry.Max / scale, Increment = entry.Step / scale,
                         DecimalPlaces = scale == 1000m ? 3 : scale == 100m ? 2 : 0,
                         TextAlign = HorizontalAlignment.Center, AccessibleName = label + StudioLocale.Display("，输入数值"), AccessibleDescription = description };
                     StudioTheme.Put(this, slider, 0, 8, 160, 24);

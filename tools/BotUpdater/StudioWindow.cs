@@ -14,8 +14,8 @@ using Timer = System.Windows.Forms.Timer;
 [assembly: System.Reflection.AssemblyTitle("CS2 Bot Studio 2.0")]
 [assembly: System.Reflection.AssemblyProduct("CS2 Bot Studio")]
 [assembly: System.Reflection.AssemblyCompany("Lks-deep")]
-[assembly: System.Reflection.AssemblyVersion("2.29.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.29.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.30.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.30.0.0")]
 
 namespace BotUpdater
 {
@@ -34,8 +34,8 @@ namespace BotUpdater
         private const int UseImmersiveDarkMode = 20;
         private static readonly string[] Difficulties = { "", "Low", "Medium", "High" };
         private readonly string root = AppDomain.CurrentDomain.BaseDirectory;
-        private readonly Panel pages = new Panel { Dock = DockStyle.Fill };
-        private readonly Panel dashboard = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        private readonly Panel pages = new Panel { Dock = DockStyle.Fill, BackColor = StudioTheme.Canvas };
+        private readonly Panel dashboard = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = StudioTheme.Canvas };
         private readonly Dictionary<string, TuningView> tuning = new Dictionary<string, TuningView>();
         private readonly Dictionary<string, Control> editors = new Dictionary<string, Control>();
         private readonly Dictionary<string, Button> nav = new Dictionary<string, Button>();
@@ -47,7 +47,7 @@ namespace BotUpdater
         private readonly Label status = StudioTheme.Label("", 10);
         private readonly Label notes = StudioTheme.Label("", 10);
         private readonly Label location = StudioTheme.Label("", 9);
-        private readonly ComboBox difficulty = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly ComboBox difficulty = new StudioComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly Button update = StudioTheme.Button("检查版本");
         private readonly Button launch = StudioTheme.Button("启动机器人模式", true);
         private readonly Button restore = StudioTheme.Button("还原独立副本");
@@ -101,8 +101,12 @@ namespace BotUpdater
             ForeColor = StudioTheme.Text;
             game = Path.Combine(root, "StudioGame", "game", "csgo");
 
-            var rail = new Panel { Dock = DockStyle.Left, Width = 201, BackColor = StudioTheme.Sidebar, AutoScroll = true };
-            var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(28, 20, 28, 22) };
+            var rail = new Panel { Dock = DockStyle.Left, Width = 216, BackColor = StudioTheme.Sidebar, AutoScroll = true };
+            rail.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (var edge = new Pen(StudioTheme.BorderSoft)) e.Graphics.DrawLine(edge, rail.Width - 1, 0, rail.Width - 1, rail.Height);
+            };
+            var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(30, 20, 30, 22), BackColor = StudioTheme.Canvas };
             var header = new Panel { Dock = DockStyle.Top, Height = 88 };
             StudioTheme.Put(header, title, 0, 0, 500, 45);
             subtitle.ForeColor = StudioTheme.Muted;
@@ -143,37 +147,39 @@ namespace BotUpdater
 
         private void BuildRail(Panel rail)
         {
-            var logo = new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom };
-            StudioTheme.Put(rail, logo, 18, 23, 41, 41);
-            StudioTheme.Put(rail, StudioTheme.Label("CS2 Bot Studio", 12, true), 64, 20, 134, 29);
-            StudioTheme.Put(rail, StudioTheme.Help("v" + typeof(StudioWindow).Assembly.GetName().Version.ToString(3), 9), 65, 48, 116, 20);
-            StudioTheme.Put(rail, new Panel { BackColor = StudioTheme.Border }, 17, 78, 163, 1);
-            int row = 90;
+            var logo = new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom, BackColor = StudioTheme.Control };
+            StudioTheme.RoundControl(logo, 11);
+            StudioTheme.Put(rail, logo, 20, 22, 42, 42);
+            StudioTheme.Put(rail, StudioTheme.Label("CS2 Bot Studio", 12, true), 70, 20, 140, 29);
+            StudioTheme.Put(rail, StudioTheme.Help("v" + typeof(StudioWindow).Assembly.GetName().Version.ToString(3), 9), 71, 48, 116, 20);
+            StudioTheme.Put(rail, new Panel { BackColor = StudioTheme.BorderSoft }, 20, 78, 176, 1);
+            int row = 86;
             AddRail(rail, "对局", ref row, new[] { Home, Presets, Commands }, new[] { "\uE7FC", "\uE9D5", "\uE756" });
             AddRail(rail, "人机参数", ref row, new[] { TuningCatalog.Combat, TuningCatalog.Tactics, TuningCatalog.Native },
                 new[] { "\uE7C1", "\uE9D9", "\uE713" });
             AddRail(rail, "外观与学习", ref row, new[] { Appearances, Player, Habits }, new[] { "\uE790", "\uE77B", "\uE7C8" });
             AddRail(rail, "软件", ref row, new[] { Settings, Setup }, new[] { "\uE713", "\uE897" });
             var credits = new LinkLabel { Text = "上游项目  /  ed0ard", LinkColor = StudioTheme.Muted,
-                VisitedLinkColor = StudioTheme.Muted, ActiveLinkColor = StudioTheme.Accent };
+                VisitedLinkColor = StudioTheme.Muted, ActiveLinkColor = StudioTheme.Text, BackColor = Color.Transparent };
             credits.LinkClicked += delegate { Process.Start(new ProcessStartInfo("https://github.com/ed0ard/CS2-Bot-Improver") { UseShellExecute = true }); };
-            StudioTheme.Put(rail, credits, 23, row + 8, 152, 26);
+            StudioTheme.Put(rail, credits, 24, row + 6, 170, 24);
+            StudioTheme.Put(rail, StudioTheme.Help(StudioLocale.Display("视觉") + "  /  Solid Glass · DeepLethe", 9), 24, row + 30, 176, 42);
         }
 
         private void AddRail(Panel rail, string heading, ref int row, string[] groups, string[] icons)
         {
-            StudioTheme.Put(rail, StudioTheme.Help(heading, 9), 22, row, 151, 21);
-            row += 21;
+            StudioTheme.Put(rail, StudioTheme.Help(heading, 9), 24, row, 170, 20);
+            row += 20;
             for (int i = 0; i < groups.Length; i++)
             {
                 string group = groups[i];
                 var choice = RailButton(group, icons[i]);
                 choice.Click += delegate { SelectPage(group); };
                 nav.Add(group, choice);
-                StudioTheme.Put(rail, choice, 10, row, 172, 32);
-                row += 34;
+                StudioTheme.Put(rail, choice, 10, row, 180, 30);
+                row += 32;
             }
-            row += 9;
+            row += 6;
         }
 
         private static Button RailButton(string text, string icon)
@@ -198,7 +204,7 @@ namespace BotUpdater
             StudioTheme.Put(dashboard, summary, 524, 0, 324, 482);
             StudioTheme.Put(match, StudioTheme.Label("已安装版本", 10), 21, 18, 160, 27);
             StudioTheme.Put(match, installed, 18, 45, 300, 65);
-            available.ForeColor = StudioTheme.Accent;
+            available.ForeColor = StudioTheme.Info;
             StudioTheme.Put(match, available, 21, 115, 433, 26);
             status.ForeColor = StudioTheme.Muted;
             StudioTheme.Put(match, status, 21, 145, 455, 35);
@@ -259,14 +265,43 @@ namespace BotUpdater
             StudioTheme.Put(summary, style, 21, 402, 253, 39);
             tune.Click += delegate { SelectPage(TuningCatalog.Combat); };
             style.Click += delegate { SelectPage(TuningCatalog.Tactics); };
+            bool layingOut = false;
             dashboard.Resize += delegate
             {
-                int left = Math.Max(407, dashboard.ClientSize.Width - 325);
-                match.Width = details.Width = left;
-                summary.Left = left + 16;
-                summary.Width = Math.Max(277, dashboard.ClientSize.Width - left - 16);
-                notes.Width = location.Width = status.Width = available.Width = left - 42;
-                difficultyHelp.Width = left - 42;
+                if (layingOut) return;
+                layingOut = true;
+                try
+                {
+                int clientWidth = dashboard.ClientSize.Width;
+                bool narrow = clientWidth < 760;
+                int cardWidth = Math.Max(400, clientWidth - SystemInformation.VerticalScrollBarWidth - 8);
+                if (narrow)
+                {
+                    match.SetBounds(1, 1, cardWidth, 306);
+                    details.SetBounds(1, 323, cardWidth, 212);
+                    summary.SetBounds(1, 551, cardWidth, 482);
+                    notes.Width = location.Width = status.Width = available.Width = Math.Max(240, cardWidth - 42);
+                    difficultyHelp.Width = Math.Max(240, cardWidth - 42);
+                    tune.Width = style.Width = Math.Max(253, cardWidth - 42);
+                    foreach (var metric in overview.Values)
+                        metric.Width = Math.Max(72, cardWidth - 136);
+                }
+                else
+                {
+                    int left = Math.Max(407, clientWidth - 325);
+                    match.Width = details.Width = left;
+                    summary.Left = left + 16;
+                    summary.Width = Math.Max(277, clientWidth - left - 16);
+                    notes.Width = location.Width = status.Width = available.Width = Math.Max(240, left - 42);
+                    difficultyHelp.Width = Math.Max(240, left - 42);
+                    tune.Width = style.Width = Math.Max(120, summary.Width - 42);
+                    foreach (var metric in overview.Values)
+                        metric.Width = Math.Max(72, summary.Width - 136);
+                }
+                dashboard.AutoScrollMinSize = Size.Empty;
+                dashboard.PerformLayout();
+                }
+                finally { layingOut = false; }
             };
         }
 

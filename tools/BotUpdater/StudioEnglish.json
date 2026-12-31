@@ -722,5 +722,9 @@
   "嘲讽": "Taunt",
   "击杀最后一人后嘲讽": "Taunt after the final kill",
   "赢下回合且由人机击杀最后一名敌人后，按设置里的概率选中这名击杀者。他可能拿枪靠近尸体扫射，也可能靠近后对着尸体做几次蹲起。": "After a bot kills the final enemy to win the round, the configured chance selects that killer for a taunt. The bot may approach the body and shoot it with a gun, or move close and crouch repeatedly over it.",
-  "嘲讽概率已设为 0": "Taunt chance is set to 0"
+  "嘲讽概率已设为 0": "Taunt chance is set to 0",
+  "视觉风格": "Style",
+  "掉包优先捡回，击倒包匪后警察就近守包并呼叫队友。": "Recover dropped C4 first; after killing the carrier, nearby CTs guard the bomb and call teammates.",
+  "人数优势主动搜人、最后击杀后的概率嘲讽及软件规则设置。": "Advantage hunting, probabilistic taunt after the final kill, and new software rule settings.",
+  "视觉": "Style"
 }

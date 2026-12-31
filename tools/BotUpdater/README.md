@@ -6,7 +6,15 @@
 
 第一次安装或发给朋友时，按[安装与分享教程](../../docs/Studio-Quickstart.zh-CN.md)下载两个 ZIP，从 Steam 游戏文件创建独立副本，并进入第一局练习。便携包里的 `开始使用.md` 也是这份教程。
 
-已有独立副本时，关闭 CS2 和旧 Studio，在原 Studio 目录解压新版便携包，保留 `StudioGame` 和 `releases`。打开 `CS2BotStudio.exe`，点击「更新 v2.29.0」，然后点「启动机器人模式」。Studio 的「还原独立副本」恢复 `StudioGame` 里的基础插件。
+已有独立副本时，关闭 CS2 和旧 Studio，在原 Studio 目录解压新版便携包，保留 `StudioGame` 和 `releases`。打开 `CS2BotStudio.exe`，点击「更新 v2.30.0」，然后点「启动机器人模式」。Studio 的「还原独立副本」恢复 `StudioGame` 里的基础插件。
+
+## v2.30.0 Solid Glass 界面重设计
+
+- Studio 的整体界面换成深色 Solid Glass 风格：中性近黑画布、玻璃质感卡片、大圆角、细描边、顶部高光、顶部/底部光影层级和柔和阴影。
+- 主操作按钮改为高亮实体玻璃样式，次操作按钮改为透明玻璃样式；侧边导航、下拉框、数字调节框、复选框、滑动条、列表和输入区域全部重新绘制。
+- 对局控制、参数页、外观与职业档案、玩家饰品、录制学习、指令、预设、设置、规则和教程页全部应用同一套视觉体系。
+- 英文界面使用项目所用的 Geist 字体，中文界面继续使用微软雅黑 UI 以保证完整字形显示；主窗口标题栏保持 Windows 深色模式。
+- 视觉语言参考 [deeplethe/solid-glass](https://github.com/deeplethe/solid-glass)，保留其简洁、实体、克制的设计原则，并在侧栏和说明中标明来源。
 
 ## v2.29.0 人数优势主动搜人和最后击杀嘲讽
 
@@ -268,5 +276,7 @@ Dust II 的进攻与防守各自抽取开局。经济和进攻倾向影响权重
 发布新版本时同步更新插件的 `ModuleVersion`、项目的 `Version` 和更新说明。使用 `-StageOnly` 可先生成 `release.tmp`，通过检查后将其改名为 `release.json`，运行中的更新器就能发现新包。
 
 更新器正在运行且界面代码未改时，构建可加 `-ReuseStudio` 复用现有应用。
+
+英文界面使用的 Geist 字体来自 [Vercel Geist Font](https://github.com/vercel/geist-font)，按 SIL Open Font License 1.1 分发。字体文件位于 `tools/BotUpdater/Fonts`，许可全文随便携包附在 `Geist-OFL.txt`。
 
 `RouteChecks.cs` 是独立的回归检查入口。在 .NET 10 控制台项目中加入 `Dust2.cs`、`Openings.cs`、`Aim.cs`、`Route.cs`、`Corners.cs`、`StudioSettings.cs`、`RoundKnifeDrops.cs` 和 `TuningCatalog.cs`。检查覆盖战术选择、出生位、报点去重、A 小排点、跑刀、回防、烟雾遮挡、转向和可调参数边界。实战效果需要在游戏中检查。

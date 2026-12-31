@@ -74,22 +74,22 @@ namespace BotUpdater
         private readonly ComboBox weapon = Combo(), weaponPaint = Combo(), musicKit = Combo(), key = Combo();
         private readonly ComboBox charm = Combo();
         private readonly TextBox stickers = new TextBox();
-        private readonly CheckBox noStickers = new CheckBox { Text = "无贴纸" };
+        private readonly CheckBox noStickers = new StudioCheckBox { Text = "无贴纸" };
         private readonly HashSet<int> stickerIds;
         private readonly TextBox name = new TextBox(), crosshair = new TextBox();
         private readonly ComboBox agentT = Combo(), agentCT = Combo();
-        private readonly CheckBox gift = new CheckBox { Text = "按键向队友要刀" }, warmup = new CheckBox { Text = "开局准备时做小动作" },
-            inspect = new CheckBox { Text = "偶尔按 F 检视刀具" }, peeks = new CheckBox { Text = "允许横拉、蹲拉和小身位试探" },
-            spin = new CheckBox { Text = "持刀迎面遇敌时旋转跳" }, run = new CheckBox { Text = "安全时切刀跑得更快" };
+        private readonly CheckBox gift = new StudioCheckBox { Text = "按键向队友要刀" }, warmup = new StudioCheckBox { Text = "开局准备时做小动作" },
+            inspect = new StudioCheckBox { Text = "偶尔按 F 检视刀具" }, peeks = new StudioCheckBox { Text = "允许横拉、蹲拉和小身位试探" },
+            spin = new StudioCheckBox { Text = "持刀迎面遇敌时旋转跳" }, run = new StudioCheckBox { Text = "安全时切刀跑得更快" };
         private const string PlayerLabel = "玩家（本机房主）";
-        private readonly CheckBox playerSkins = new CheckBox { Text = "启用我的饰品（本机房）" };
-        private readonly CheckBox defaultWeapons = new CheckBox { Text = "未设置的枪用默认外观" };
+        private readonly CheckBox playerSkins = new StudioCheckBox { Text = "启用我的饰品（本机房）" };
+        private readonly CheckBox defaultWeapons = new StudioCheckBox { Text = "未设置的枪用默认外观" };
         private const string NoneLabel = "无（游戏默认）";
-        private readonly ListBox weaponList = new ListBox();
+        private readonly ListBox weaponList = new StudioChoiceListBox();
         private Loadout editing;
         private bool loading;
 
-        private static ComboBox Combo() { return new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }; }
+        private static ComboBox Combo() { return new StudioComboBox { DropDownStyle = ComboBoxStyle.DropDownList }; }
         private static int Id(ComboBox box) { var option = box.SelectedItem as Option; return option == null ? 0 : option.Id; }
         private static void Choose(ComboBox box, int id)
         {

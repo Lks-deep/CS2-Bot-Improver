@@ -98,10 +98,10 @@ namespace BotUpdater
         }
 
         private readonly TextBox search = new TextBox();
-        private readonly ComboBox category = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly ComboBox category = new StudioComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly ListView results = new ListView { View = View.Details, FullRowSelect = true,
             MultiSelect = false, HideSelection = false, BorderStyle = BorderStyle.FixedSingle };
-        private readonly TextBox commandText = new TextBox { ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical };
+        private readonly TextBox commandText = new TextBox { ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.None };
         private readonly Label description = StudioTheme.Help("");
         private readonly Label feedback = StudioTheme.Help("");
         private readonly Button copy = StudioTheme.Button("复制指令", true);
@@ -111,7 +111,7 @@ namespace BotUpdater
             BackColor = StudioTheme.Canvas;
             var filters = new StudioCard { Dock = DockStyle.Top, Height = 88 };
             var detail = new StudioCard { Dock = DockStyle.Bottom, Height = 136 };
-            var listArea = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 9, 0, 9) };
+            var listArea = new StudioCard { Dock = DockStyle.Fill, Padding = new Padding(8, 12, 8, 12) };
             Controls.Add(listArea);
             Controls.Add(detail);
             Controls.Add(filters);
@@ -132,13 +132,32 @@ namespace BotUpdater
             });
 
             results.Dock = DockStyle.Fill;
-            results.BackColor = StudioTheme.Card;
+            results.BackColor = StudioTheme.Input;
             results.ForeColor = StudioTheme.Text;
             results.Font = StudioTheme.Type(9);
-            StudioTheme.UseDarkChrome(results);
+            results.OwnerDraw = true;
             results.Columns.Add(StudioLocale.Display("指令或队名"), 190);
             results.Columns.Add(StudioLocale.Display("这条指令会做什么"), 326);
             results.Columns.Add(StudioLocale.Display("分类"), 122);
+            results.DrawColumnHeader += delegate(object sender, DrawListViewColumnHeaderEventArgs e)
+            {
+                using (var brush = new SolidBrush(StudioTheme.CardTop)) e.Graphics.FillRectangle(brush, e.Bounds);
+                TextRenderer.DrawText(e.Graphics, e.Header.Text, results.Font,
+                    new Rectangle(e.Bounds.X + 10, e.Bounds.Y, e.Bounds.Width - 16, e.Bounds.Height), StudioTheme.Muted,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            };
+            results.DrawItem += delegate { };
+            results.DrawSubItem += delegate(object sender, DrawListViewSubItemEventArgs e)
+            {
+                Color back = e.Item.Selected ? StudioTheme.ControlHover : StudioTheme.Input;
+                using (var brush = new SolidBrush(back)) e.Graphics.FillRectangle(brush, e.Bounds);
+                TextRenderer.DrawText(e.Graphics, StudioLocale.Display(e.SubItem.Text), results.Font,
+                    new Rectangle(e.Bounds.X + 10, e.Bounds.Y, e.Bounds.Width - 16, e.Bounds.Height),
+                    StudioTheme.Text,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                using (var line = new Pen(StudioTheme.BorderSoft)) e.Graphics.DrawLine(line, e.Bounds.Left + 10, e.Bounds.Bottom - 1, e.Bounds.Right - 10, e.Bounds.Bottom - 1);
+            };
+            StudioTheme.StyleInput(results);
             listArea.Controls.Add(results);
             results.SizeChanged += delegate {
                 results.Columns[1].Width = Math.Max(280, results.ClientSize.Width - 328);
@@ -271,7 +290,7 @@ namespace BotUpdater
             for (int i = 0; i < Knives.Length; i++)
             {
                 var knife = Knives[i];
-                var check = new CheckBox { Text = StudioLocale.Display(knife.Value) };
+                var check = new StudioCheckBox { Text = StudioLocale.Display(knife.Value) };
                 knives.Add(knife.Key, check);
                 StudioTheme.Put(drops, check, 18, 178 + (i / 4) * 31, 127, 28);
                 check.CheckedChanged += delegate { MarkEdited(); };
@@ -294,7 +313,7 @@ namespace BotUpdater
             RefreshFromDisk();
         }
 
-        private static ComboBox Choice() { return new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }; }
+        private static ComboBox Choice() { return new StudioComboBox { DropDownStyle = ComboBoxStyle.DropDownList }; }
 
         private static void AddParameter(StudioCard card, string parameter, ComboBox box, int top)
         {
