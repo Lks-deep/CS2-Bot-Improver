@@ -31,6 +31,8 @@ public sealed partial class BotCrosshair
         public long Movement, View, Buttons;
         public ulong Held;
         public float RenewButtons;
+        public int DesiredWeapon, PreviousWeapon;
+        public float NextWeaponSwitch;
         public double SumPositionSq, SumAngleSq;
         public float MaxPosition, MaxAngle;
         public int GroundMismatches, Shots, Jumps, Lands, MissingWeaponFrames;
@@ -188,17 +190,23 @@ public sealed partial class BotCrosshair
             return;
         }
         if (pawn.Bot is { } native) SetNativeView(native, new(pitch, yaw));
-        int desiredWeapon = cmd.WeaponSelect > 0 ? cmd.WeaponSelect : frame.WeaponDefIndex;
-        bool weaponReady = RecordedRoutes.Weapon(controller.BotActiveWeaponDef(run.Slot)) == RecordedRoutes.Weapon(desiredWeapon);
-        if (desiredWeapon > 0 && !weaponReady && WeaponAvailable(pawn, desiredWeapon))
-            controller.SwitchBotWeapon(run.Slot, RecordedRoutes.Weapon(desiredWeapon));
-        ulong held = frame.Post.Buttons & ReplayedButtons;
-        int end = run.Subtick + (int)frame.NumSubtick;
-        for (; run.Subtick < end; run.Subtick++)
+        int recordedWeapon = frame.WeaponDefIndex;
+        if (cmd.WeaponSelect > 0) run.DesiredWeapon = cmd.WeaponSelect;
+        else if (recordedWeapon != run.PreviousWeapon) run.DesiredWeapon = recordedWeapon;
+        run.PreviousWeapon = recordedWeapon;
+        int desiredWeapon = run.DesiredWeapon > 0 ? run.DesiredWeapon : recordedWeapon;
+        int availableDef = AvailableWeaponDef(pawn, desiredWeapon);
+        bool weaponReady = desiredWeapon <= 0 || RecordedRoutes.SameHeldWeapon(controller.BotActiveWeaponDef(run.Slot), desiredWeapon);
+        if (desiredWeapon > 0 && !weaponReady && availableDef > 0 && Server.CurrentTime >= run.NextWeaponSwitch)
         {
-            var step = run.Clip.Subticks[run.Subtick];
-            if (step.Pressed != 0) held |= step.Button & ReplayedButtons;
+            controller.SwitchBotWeapon(run.Slot, RecordedRoutes.Weapon(availableDef));
+            run.NextWeaponSwitch = Server.CurrentTime + 0.24f;
         }
+        // Post.Buttons is the exact held state after this command. Treating
+        // every subtick entry as a press made Attack sticky and prevented the
+        // recorded release from ever throwing a grenade.
+        ulong held = frame.Post.Buttons & ReplayedButtons;
+        run.Subtick += (int)frame.NumSubtick;
         if (!weaponReady && desiredWeapon > 0) run.MissingWeaponFrames++;
         if (!weaponReady) held &= ~(ulong)(PlayerButtons.Attack | PlayerButtons.Attack2 | PlayerButtons.Reload);
         if (held != run.Held || (held != 0 && Server.CurrentTime >= run.RenewButtons))
@@ -213,9 +221,22 @@ public sealed partial class BotCrosshair
         run.Index++;
     }
 
-    private static bool WeaponAvailable(CCSPlayerPawn pawn, int definition) => definition <= 0 ||
-        pawn.WeaponServices?.MyWeapons.Any(item => item.Value is { IsValid: true } w &&
-            RecordedRoutes.Weapon(w.AttributeManager.Item.ItemDefinitionIndex) == RecordedRoutes.Weapon(definition)) == true;
+    private static int AvailableWeaponDef(CCSPlayerPawn pawn, int definition)
+    {
+        if (definition <= 0) return 0;
+        var weapons = pawn.WeaponServices?.MyWeapons;
+        if (weapons == null) return 0;
+        foreach (var handle in weapons)
+        {
+            if (handle.Value is not { IsValid: true } weapon) continue;
+            int actual = weapon.AttributeManager.Item.ItemDefinitionIndex;
+            if (RecordedRoutes.SameHeldWeapon(actual, definition)) return actual;
+        }
+        return 0;
+    }
+
+    private static bool WeaponAvailable(CCSPlayerPawn pawn, int definition) =>
+        definition <= 0 || AvailableWeaponDef(pawn, definition) > 0;
 
     private string BeginPlayback(CCSPlayerController player, RecordingClip clip, string name, int start, int count, uint host)
     {
@@ -238,7 +259,11 @@ public sealed partial class BotCrosshair
         openings.Remove(player.Slot);
         long ai = controller.AcquireLock(player.Slot, LockKind.All);
         if (ai <= 0) return "无法暂停该 BOT 的原生 AI。";
-        var run = new Playback(name, clip, player.Slot, pawn.EntityHandle.Raw, start, end, ai, host);
+        var run = new Playback(name, clip, player.Slot, pawn.EntityHandle.Raw, start, end, ai, host)
+        {
+            DesiredWeapon = clip.Ticks[start].WeaponDefIndex,
+            PreviousWeapon = clip.Ticks[start].WeaponDefIndex
+        };
         playback = run;
         run.StartTick = Server.TickCount + (host == 0 ? 0 : (int)MathF.Ceiling(6f / Server.TickInterval));
         for (int i = 0; i < start; i++) run.Subtick += (int)clip.Ticks[i].NumSubtick;
@@ -249,8 +274,7 @@ public sealed partial class BotCrosshair
             StopPlayback("无法建立移动和视角控制");
             return "无法建立移动和视角控制。";
         }
-        if (gun > 0 && RecordedRoutes.Weapon(controller.BotActiveWeaponDef(player.Slot)) != RecordedRoutes.Weapon(gun))
-            controller.SwitchBotWeapon(player.Slot, RecordedRoutes.Weapon(gun));
+        // Weapon selection is driven from each recorded command frame below.
         string message = $"复刻 {player.PlayerName}（槽位 {player.Slot}），从第 {start} 帧开始。";
         return host == 0 ? message : message + $"6 秒后开始，请切到 {player.PlayerName} 的第一人称。";
     }

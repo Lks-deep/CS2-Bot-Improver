@@ -360,7 +360,7 @@
   "保存并停用饰品": "Save & Disable Cosmetics",
   "自动录制我的游戏操作": "Auto-record my gameplay",
   "允许人机学习录制内容": "Let bots learn recordings",
-  "录制并复刻我的准备动作": "Record and replay my freeze-time actions",
+  "录制并复刻我的准备动作": "Record my countdown actions",
   "完成本地对局后点击刷新，选择片段查看录制内容。": "Finish a local match, click Refresh, and select a recording to inspect it.",
   "播放": "Play",
   "录制与学习": "Recording & Learning",
@@ -726,5 +726,16 @@
   "视觉风格": "Style",
   "掉包优先捡回，击倒包匪后警察就近守包并呼叫队友。": "Recover dropped C4 first; after killing the carrier, nearby CTs guard the bomb and call teammates.",
   "人数优势主动搜人、最后击杀后的概率嘲讽及软件规则设置。": "Advantage hunting, probabilistic taunt after the final kill, and new software rule settings.",
-  "视觉": "Style"
+  "视觉": "Style",
+  "录下倒计时的转头、切枪、蹲起和检视，由队友人机按错开的时间模仿。": "Record your countdown view turns, weapon switches, crouches, and inspections. Teammate bots imitate copies at staggered times.",
+  "专属测试人机 · 1:1 原始回放": "Dedicated Test Bot · 1:1 Raw Replay",
+  "填游戏里显示的人机名。启用后，它只在找到同地图、同阵营、同出生位的完整录制时，逐帧复刻你的视角、走位、切枪和道具，并补齐录制同款装备；没有匹配录制时原地等待。": "Enter the bot name shown in-game. When enabled, it reproduces your view, movement, weapon switches, and utility frame by frame only when a full recording matches the map, side, and spawn, and restores the same recorded equipment. It waits in place when no recording matches.",
+  "启用专属测试人机": "Enable Dedicated Test Bot",
+  "打开后，名字匹配的 BOT 只执行你的原始录制。没有可用录制时原地等待。": "A matching bot executes only your raw recordings. It waits in place when no recording is available.",
+  "游戏内人机名": "In-game Bot Name",
+  "填写游戏计分板里显示的人机名字，例如 donk。": "Enter the bot name shown on the scoreboard, such as donk.",
+  "保存测试人机": "Save Test Bot",
+  "人机名字不能为空，最多 64 个字符。": "The bot name cannot be empty and may contain at most 64 characters.",
+  "测试人机设置已保存，下回合载入。": "Test bot settings saved. They load next round.",
+  "测试人机设置保存失败": "Unable to save test bot settings"
 }

@@ -8,7 +8,16 @@ namespace BotCrosshair;
 internal sealed partial class RecordedRoutes
 {
     internal readonly record struct Frame(float Time, Vector3 Pos, Aim View, ulong Buttons, int Gun, float Forward, float Left);
-    internal sealed record PathRun(string Name, Frame[] Frames);
+    internal sealed record PathRun(string Name, Frame[] Frames)
+    {
+        public int? FirstThrownUtility()
+        {
+            foreach (var frame in Frames)
+                if (frame.Gun is 43 or 44 or 45 or 46 or 47 or 48 && (frame.Buttons & (ulong)PlayerButtons.Attack) != 0)
+                    return frame.Gun;
+            return null;
+        }
+    }
     internal readonly record struct Entry(PathRun Run, int Index);
     internal readonly record struct PreAim(Vector3 Position, Aim View, int Gun, float? Heading, bool Duck);
     internal sealed record ContactSample(Frame Anchor, Frame[] Frames);
@@ -21,7 +30,13 @@ internal sealed partial class RecordedRoutes
 
     private static (int,int) Cell(Vector3 p) => ((int)MathF.Floor(p.X/64),(int)MathF.Floor(p.Y/64));
     internal static int Weapon(int def) => def is 42 or 59 or 9001 or >= 500 and < 526 ? 9001 : def;
-    private static bool WalkWeapon(int def) => def == 9001 || def is > 0 and <= 40 or 60 or 61 or 63 or 64;
+    internal static bool IsUtility(int def) => def is 43 or 44 or 45 or 46 or 47 or 48;
+    internal static bool SameHeldWeapon(int first,int second)
+    {
+        if (Weapon(first)==Weapon(second)) return true;
+        return (first==46 || first==48) && (second==46 || second==48);
+    }
+    private static bool WalkWeapon(int def) => def == 9001 || def is > 0 and <= 40 or 60 or 61 or 63 or 64 or 43 or 44 or 45 or 46 or 47 or 48;
     private static int GunClass(int gun) => gun switch
     {
         1 or 2 or 3 or 4 or 30 or 32 or 36 or 61 or 63 or 64 => 1,
@@ -107,18 +122,18 @@ internal sealed partial class RecordedRoutes
                 time<=gunFrames[^1].Time || time-gunFrames[^1].Time>0.085f ||
                 Vector3.DistanceSquared(f.Pos,gunFrames[^1].Pos)>32*32)) IndexGunFrames(gunFrames,shotTimes);
             if (GunClass(f.Gun)!=0) gunFrames.Add(f);
+            bool utility = f.Gun is 43 or 44 or 45 or 46 or 47 or 48;
             if (collecting)
             {
-                bool utility = f.Gun is 43 or 44 or 45 or 46 or 47 or 48;
                 if (((buttons & 1) != 0 && !utility) || (!WalkWeapon(f.Gun) && !utility) ||
                     (opening.Count > 0 && (time <= opening[^1].Time || time-opening[^1].Time > 0.085f ||
                     Vector3.DistanceSquared(opening[^1].Pos,f.Pos)>32*32))) collecting=false;
                 else opening.Add(f);
             }
-            if (!WalkWeapon(f.Gun) || (buttons & 1)!=0) { Finish(); continue; }
+            if (!WalkWeapon(f.Gun) || ((buttons & 1)!=0 && !utility)) { Finish(); continue; }
             if (frames.Count>0 && (time<=frames[^1].Time || time-frames[^1].Time>0.085f ||
                 frames[^1].Gun!=f.Gun || Vector3.DistanceSquared(frames[^1].Pos,f.Pos)>32*32)) Finish();
-            if (speed < 6 && forward == 0 && left == 0)
+            if (!utility && speed < 6 && forward == 0 && left == 0)
             {
                 if (frames.Count==0) continue;
                 if (stationarySince<0) stationarySince=time;

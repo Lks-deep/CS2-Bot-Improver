@@ -35,6 +35,13 @@ internal static class HabitChecks
                 FormattableString.Invariant($"{i/64f:F5},{i*3},0,0,0,0,192,{(i==130?1:0)},0,0,0,{(i is >= 126 and < 140?43:9001)},1,0"))));
             Check(RecordedRoutes.Load(folder,"de_dust2").AtSpawn(2,new())?.Run.Frames.Length==1900,
                 "An opening keeps the movement after a flash and beyond the old 24-second cutoff");
+            var grenadeRoute=RecordedRoutes.Load(folder,"de_dust2").AtSpawn(2,new());
+            Check(grenadeRoute is { } thrownRoute &&
+                thrownRoute.Run.Frames.Any(f=>f.Gun==43 && (f.Buttons & 1)!=0) &&
+                thrownRoute.Run.FirstThrownUtility()==43 && RecordedRoutes.SameHeldWeapon(46,48) &&
+                RecordedRoutes.SameHeldWeapon(43,43) && !RecordedRoutes.SameHeldWeapon(43,45),
+                "Recorded routes retain the actual grenade type and its attack frames");
+
             string shortStem=Path.Combine(folder,"de_dust2_partial");
             File.WriteAllText(shortStem+".meta.json",JsonSerializer.Serialize(info));
             File.WriteAllLines(shortStem+".csv",new[]{"header"}.Concat(Enumerable.Range(0,260).Select(i =>
@@ -60,8 +67,16 @@ internal static class HabitChecks
             var old = StudioSettings.Load(config);
             Check(old.Allows("Crouch") && old.Warmup,"Old settings retain freeze actions");
             Check(old.Allows("RecoverBomb") && old.Allows("GuardBomb"),"Existing settings enable dropped-bomb recovery and guarding");
-            Check(old.Value("OpeningSource")==0 && old.Value("FreezeSweepScale")==100 && !old.FreezeHabits,
+            Check(old.Value("OpeningSource")==0 && old.Value("FreezeSweepScale")==100 && old.FreezeHabits,
                 "Older settings use native openings and preserve the previous sweep amplitude");
+            Check(!old.TestBotEnabled && old.TestBotName=="donk","Older settings add an opt-in test bot named donk");
+            var testBotSettings=new StudioSettings { TestBotEnabled=true, TestBotName="  donk  " };
+            string testBotPath=Path.Combine(folder,"testbot.json");
+            StudioSettings.SaveFile(testBotPath,StudioSettings.Serialize(testBotSettings));
+            var testBotLoaded=StudioSettings.Load(testBotPath);
+            Check(testBotLoaded.TestBotEnabled && testBotLoaded.TestBotName=="donk",
+                "Test bot settings persist and trim the in-game name");
+
             var legacyLearning=new StudioSettings { ApplyHabits=true };
             Check(legacyLearning.MigrateLearningRoutes() && legacyLearning.Value("OpeningSource")==2 &&
                 legacyLearning.LearningRouteMigrated && !legacyLearning.MigrateLearningRoutes(),
@@ -69,6 +84,18 @@ internal static class HabitChecks
             legacyLearning.Tuning["OpeningSource"]=0;
             Check(!legacyLearning.MigrateLearningRoutes() && legacyLearning.Value("OpeningSource")==0,
                 "A route choice made after migration is preserved");
+            string recentFreeze=Path.Combine(folder,"freeze-recent");
+            Directory.CreateDirectory(recentFreeze);
+            var recentFrames=new[]{new FreezeRecording.Frame(0,0,0,3,false,false),
+                new(0.15f,4,35,3,false,false),new(0.30f,-3,-40,1,false,false),new(0.45f,0,0,1,false,false)};
+            var recentA=new FreezeRecording.Clip(1,2,0,0,0,0,recentFrames);
+            var recentB=new FreezeRecording.Clip(1,2,0,0,0,0,recentFrames.Select(f=>f with {Yaw=f.Yaw+12}).ToArray());
+            File.WriteAllText(Path.Combine(recentFreeze,"de_dust2_2_20261231_000001.json"),JsonSerializer.Serialize(recentA));
+            File.WriteAllText(Path.Combine(recentFreeze,"de_dust2_2_20261231_000002.json"),JsonSerializer.Serialize(recentB));
+            Check(FreezeRecording.Recent(recentFreeze,"de_dust2",2,10f,4).Count==2 &&
+                FreezeRecording.Latest(recentFreeze,"de_dust2",2,10f)!=null,
+                "Recent countdown clips can be distributed to several bots while Latest stays compatible");
+
             var preparation=Enumerable.Range(0,512).Select(i=>new FreezeRecording.Frame(i/64f,0,
                 i is >= 128 and < 200 ? 55 : 0,i is >= 155 and < 197 ? 3 : 2,
                 i is >= 162 and < 190,false)).ToArray();

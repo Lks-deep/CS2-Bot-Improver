@@ -26,7 +26,7 @@ public sealed partial class BotCrosshair
             run.FromSpawn ? "spawn" : "route", run.Run.Frames.Length-run.Index);
     }
 
-    private int routeStarts, routeTicks, routeJumps, learnedViewMatches, learnedViewTicks, verifiedExitTicks;
+    private int routeStarts, routeTicks, routeJumps, learnedViewMatches, learnedViewTicks, verifiedExitTicks, learnedUtilityThrows;
     private int learnedContactStarts, learnedContactTicks, learnedContactDuckTicks, learnedContactStrafeTicks;
     private readonly Dictionary<int,(nint Pawn,float Until)> routeRetry = new();
     private sealed class RouteFollow(RecordedRoutes.Entry entry,Vector3 goal,float now)
@@ -41,6 +41,9 @@ public sealed partial class BotCrosshair
         public bool FromSpawn;
         public int LastWeapon;
         public long WeaponLock;
+        public int UtilityWeapon, ReleasedUtility;
+        public long UtilityAttack;
+        public float UtilityNextSwitch, UtilityEquippedAt, UtilityReleaseUntil;
         public long Move, Buttons, ReleasedButtons;
         public int Applied;
         public double PositionError, AngleError;
@@ -83,6 +86,7 @@ public sealed partial class BotCrosshair
         if(f.Buttons>0) controller!.CancelUsercmdInjection(slot,f.Buttons);
         if(f.ReleasedButtons>0) controller!.CancelUsercmdSuppression(slot,f.ReleasedButtons);
         if(f.WeaponLock>0) controller!.ReleaseLock(slot,f.WeaponLock);
+        if(f.UtilityAttack>0) controller!.CancelUsercmdInjection(slot,f.UtilityAttack);
         if (mapReady && Utilities.GetPlayerFromSlot(slot)?.PlayerPawn.Value is { IsValid:true, Bot:{} bot } pawn && pawn.Handle==s.Pawn)
         {
             s.View=ReadView(pawn);
@@ -272,6 +276,47 @@ public sealed partial class BotCrosshair
         state.Contact=null;
     }
 
+    private void DriveRecordedUtility(int slot,RouteFollow f,CCSPlayerPawn pawn,RecordedRoutes.Frame frame,float now)
+    {
+        bool utility=RecordedRoutes.IsUtility(frame.Gun);
+        if(!utility)
+        {
+            if(f.UtilityAttack>0) controller!.CancelUsercmdInjection(slot,f.UtilityAttack);
+            f.UtilityAttack=0;
+            f.UtilityWeapon=0;
+            f.UtilityEquippedAt=0;
+            return;
+        }
+        if(f.UtilityWeapon!=frame.Gun)
+        {
+            if(f.UtilityAttack>0) controller!.CancelUsercmdInjection(slot,f.UtilityAttack);
+            f.UtilityAttack=0;
+            f.UtilityWeapon=frame.Gun;
+            f.UtilityNextSwitch=0;
+            f.UtilityEquippedAt=0;
+        }
+        bool ready=RecordedRoutes.SameHeldWeapon(controller!.BotActiveWeaponDef(slot),frame.Gun);
+        if(!ready && WeaponAvailable(pawn,frame.Gun) && now>=f.UtilityNextSwitch)
+        {
+            controller.SwitchBotWeapon(slot,frame.Gun);
+            f.UtilityNextSwitch=now+0.24f;
+        }
+        if(ready)
+        {
+            if(f.UtilityEquippedAt==0) f.UtilityEquippedAt=now;
+        }
+        else f.UtilityEquippedAt=0;
+        bool held=(frame.Buttons & (ulong)PlayerButtons.Attack)!=0;
+        if(held && ready && f.UtilityAttack<=0)
+            f.UtilityAttack=controller.InjectUsercmd(slot,(ulong)PlayerButtons.Attack,8000);
+        else if(!held && f.UtilityAttack>0)
+        {
+            f.ReleasedUtility=frame.Gun;
+            f.UtilityReleaseUntil=now+0.85f;
+            controller.CancelUsercmdInjection(slot,f.UtilityAttack);
+            f.UtilityAttack=0;
+        }
+    }
     private bool FollowRoute(int slot,State s,CCSPlayerPawn pawn,CCSBot bot,Vector3 pos,Vector3 goal,int gun,float now,float dt,RecordedRoutes.Entry? spawn=null)
     {
         if(s.Follow==null)
@@ -315,7 +360,7 @@ public sealed partial class BotCrosshair
         }
         var k=frames[f.Index];
         var error=k.Pos-pos;
-        bool missingWeapon=!f.FromSpawn && k.Gun!=RecordedRoutes.Weapon(gun) && !WeaponAvailable(pawn,k.Gun);
+        bool missingWeapon=!f.FromSpawn && !RecordedRoutes.SameHeldWeapon(k.Gun,gun) && !WeaponAvailable(pawn,k.Gun);
         if(f.Index+1==frames.Length || missingWeapon ||
             error.LengthSquared()>75*75 || MathF.Abs(error.Z)>42)
         {
@@ -329,7 +374,7 @@ public sealed partial class BotCrosshair
             f.LastWeapon = k.Gun;
             if (f.WeaponLock > 0) controller!.ReleaseLock(slot,f.WeaponLock);
             f.WeaponLock = 0;
-            if (k.Gun is not (43 or 44 or 45 or 46 or 47 or 48) && WeaponAvailable(pawn,k.Gun) &&
+            if (!RecordedRoutes.IsUtility(k.Gun) && WeaponAvailable(pawn,k.Gun) &&
                 controller!.GetWeaponLock(slot)==LockTarget.None)
             {
                 if (RecordedRoutes.Weapon(gun)!=k.Gun) controller.SwitchBotWeapon(slot,k.Gun);
@@ -346,6 +391,7 @@ public sealed partial class BotCrosshair
                 if (target!=LockTarget.None) f.WeaponLock=controller.AcquireLock(slot,target);
             }
         }
+        DriveRecordedUtility(slot,f,pawn,k,now);
         if (!f.FromSpawn && Vector3.DistanceSquared(f.Goal, goal) > 96 * 96)
         {
             var recordedDirection = frames[Math.Min(f.Index + 18, frames.Length - 1)].Pos - k.Pos;

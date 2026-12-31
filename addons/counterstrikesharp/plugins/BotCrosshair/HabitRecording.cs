@@ -37,7 +37,8 @@ internal static class HabitRecording
     internal sealed record ActionEvent(int Tick, string Action, string Weapon);
     internal sealed record Point(float X, float Y, float Z);
     internal sealed record ClipInfo(int Version, string Map, string Session, int Round, int Team, DateTime StartedAt,
-        int StartTick, float TickInterval, Point? Spawn, ActionEvent[] Events);
+        int StartTick, float TickInterval, Point? Spawn, ActionEvent[] Events,
+        float? StartFreezeRemaining = null, int FreezeFrames = 0);
     internal sealed record Sight(int Gun, float X, float Y, float Z, float Heading, float Pitch, float Yaw, bool Duck = false);
 
     internal static int CountRecordings(string folder, string map)

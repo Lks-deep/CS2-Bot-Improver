@@ -16,6 +16,9 @@ namespace BotUpdater
         private readonly ComboBox clips = new StudioComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly CheckBox record = new StudioCheckBox { Text = "自动录制我的游戏操作" }, apply = new StudioCheckBox { Text = "允许人机学习录制内容" };
         private readonly CheckBox freeze = new StudioCheckBox { Text = "录制并复刻我的准备动作" };
+        private readonly CheckBox testBot = new StudioCheckBox { Text = "启用专属测试人机" };
+        private readonly TextBox testName = new TextBox();
+        private readonly Label testBotNotice = StudioTheme.Help("打开后，名字匹配的 BOT 只执行你的原始录制。没有可用录制时原地等待。");
         private readonly ToolTip help = new ToolTip();
         private readonly StudioScrubber timeline = new StudioScrubber();
         private readonly Panel plot = new StudioCard();
@@ -51,7 +54,7 @@ namespace BotUpdater
             record.Checked = saved.RecordHabits; apply.Checked = saved.ApplyHabits; freeze.Checked = saved.FreezeHabits;
             AddOption(settings, record, 42, "保存走位、视角和按键。每张地图最多自动录 48 段。");
             AddOption(settings, apply, 76, "打开后，同出生位的人机会优先复刻你的路线和视角；没有录到的位置自动按站位分路。");
-            AddOption(settings, freeze, 110, "录下倒计时的转头、切枪和蹲起，由一名人机模仿。");
+            AddOption(settings, freeze, 110, "录下倒计时的转头、切枪、蹲起和检视，由队友人机按错开的时间模仿。");
             var save = StudioTheme.Button("保存开关", true);
             StudioTheme.Put(settings, save, 0, 147, 112, 29);
             save.Click += delegate {
@@ -69,6 +72,31 @@ namespace BotUpdater
             apply.CheckedChanged += delegate { save.Text = "保存开关"; };
             freeze.CheckedChanged += delegate { save.Text = "保存开关"; };
             StudioTheme.Stretch(settings,w => save.Left = w - 130);
+            var test = stack.AddSection("专属测试人机 · 1:1 原始回放", "填游戏里显示的人机名。启用后，它只在找到同地图、同阵营、同出生位的完整录制时，逐帧复刻你的视角、走位、切枪和道具，并补齐录制同款装备；没有匹配录制时原地等待。", 196);
+            testBot.Checked = saved.TestBotEnabled; testName.Text = saved.TestBotName;
+            StudioTheme.Put(test, testBot, 18, 94, 220, 24);
+            var testLabel = StudioTheme.Label("游戏内人机名", 10);
+            StudioTheme.Put(test, testLabel, 18, 128, 132, 26);
+            StudioTheme.Put(test, testName, 154, 124, 180, 28);
+            help.SetToolTip(testName, StudioLocale.Display("填写游戏计分板里显示的人机名字，例如 donk。"));
+            var saveTest = StudioTheme.Button("保存测试人机", true);
+            StudioTheme.Put(test, saveTest, 320, 124, 132, 30);
+            StudioTheme.Put(test, testBotNotice, 18, 160, 420, 24);
+            StudioTheme.Stretch(test, w => { testName.Width = Math.Max(120, w - 350); saveTest.Left = w - 142; testBotNotice.Width = w - 36; });
+            saveTest.Click += delegate {
+                if (!File.Exists(Path.Combine(game, "gameinfo.gi"))) { StudioLocale.Message(this, "请先创建 Studio 独立游戏副本。"); return; }
+                string name = (testName.Text ?? "").Trim();
+                if (name.Length == 0 || name.Length > 64) { StudioLocale.Message(this, "人机名字不能为空，最多 64 个字符。"); return; }
+                try {
+                    var value = StudioSettings.Load(settingsPath);
+                    value.TestBotEnabled = testBot.Checked; value.TestBotName = name;
+                    StudioSettings.SaveFile(settingsPath, StudioSettings.Serialize(value));
+                    testBotNotice.Text = "测试人机设置已保存，下回合载入。";
+                    saveTest.Text = "已保存";
+                } catch (Exception ex) { StudioLocale.Message(this, ex.Message, "测试人机设置保存失败"); }
+            };
+            testBot.CheckedChanged += delegate { saveTest.Text = "保存测试人机"; };
+            testName.TextChanged += delegate { saveTest.Text = "保存测试人机"; };
             var library = stack.AddSection("录制片段和游戏指令", "", 161);
             StudioTheme.Put(library,libraryNotice,18,41,350,22);
             StudioTheme.Put(library,clips,18,65,320,25);
@@ -134,10 +162,10 @@ namespace BotUpdater
 
         private void AddOption(Control parent, CheckBox input, int top, string description)
         {
-            StudioTheme.Put(parent, input, 18, top, 218, 25);
+            StudioTheme.Put(parent, input, 18, top, 260, 25);
             var note = StudioTheme.Help(description);
-            StudioTheme.Put(parent, note, 241, top + 3, 280, 31);
-            StudioTheme.Stretch(parent, width => note.Width = Math.Max(1, width - 259));
+            StudioTheme.Put(parent, note, 282, top + 3, 280, 31);
+            StudioTheme.Stretch(parent, width => note.Width = Math.Max(1, width - 300));
             input.AccessibleDescription = StudioLocale.Display(description);
             help.SetToolTip(input, input.AccessibleDescription);
         }

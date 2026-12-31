@@ -71,9 +71,9 @@ public sealed partial class BotCrosshair
                 teammate.PrintToChat($"[队伍] {name}：{message}");
     }
 
-    private static bool EligibleBot(CCSPlayerController player) =>
+    private bool EligibleBot(CCSPlayerController player) =>
         player is { IsValid: true, IsBot: true, PawnIsAlive: true, TeamNum: 2 or 3 } &&
-        !player.HasBeenControlledByPlayerThisRound &&
+        !player.HasBeenControlledByPlayerThisRound && !IsTestBot(player) &&
         player.PlayerPawn.Value is { IsValid: true, AbsOrigin: not null };
 
     private void UpdateTeams(float now)

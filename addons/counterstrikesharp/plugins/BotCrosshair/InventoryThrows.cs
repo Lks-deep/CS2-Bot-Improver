@@ -41,20 +41,33 @@ public sealed partial class BotCrosshair
                 bot.PlayerPawn.Value is not { InBuyZone:true, WeaponServices:{} inventory } pawn ||
                 bot.InGameMoneyServices is not {} wallet) continue;
             utilityBuyChecked.Add(bot.Slot);
-            if (Random.Shared.Next(100)>=chance || inventory.MyWeapons.Any(h=>h.Value is {IsValid:true} item &&
-                    new CCSWeaponBase(item.Handle).VData?.GearSlot==gear_slot_t.GEAR_SLOT_GRENADES)) continue;
+            int? required = openings.TryGetValue(bot.Slot,out var opening) && opening.Sample is { } sample
+                ? sample.Run.FirstThrownUtility() : null;
+            bool hasRequired = required.HasValue && AvailableWeaponDef(pawn,required.Value)>0;
+            if (required.HasValue && hasRequired) continue;
+            bool recordedNeed = required.HasValue && !hasRequired;
+            if (!recordedNeed && (Random.Shared.Next(100)>=chance || inventory.MyWeapons.Any(h=>h.Value is {IsValid:true} item &&
+                    new CCSWeaponBase(item.Handle).VData?.GearSlot==gear_slot_t.GEAR_SLOT_GRENADES))) continue;
 
             // Upstream buy presets can leave every bot without utility even
-            // with the engine's grenade chance enabled. Fill one empty slot
-            // while buying is legal and charge the bot's actual account.
-            (string Name,int Price) item = ((bot.Slot+rules.TotalRoundsPlayed)%4) switch
+            // with the engine's grenade chance enabled. Recorded throws buy
+            // the same grenade type first, still charging the bot's wallet.
+            (string Name,int Price) item = required switch
             {
-                0 => ("weapon_smokegrenade",300),
-                1 => ("weapon_flashbang",200),
-                2 => ("weapon_hegrenade",300),
-                _ => bot.TeamNum==3 ? ("weapon_incgrenade",500) : ("weapon_molotov",400)
+                43 => ("weapon_flashbang",200),
+                44 => ("weapon_hegrenade",300),
+                45 => ("weapon_smokegrenade",300),
+                46 or 48 => (bot.TeamNum==3 ? "weapon_incgrenade" : "weapon_molotov",bot.TeamNum==3 ? 600 : 400),
+                47 => ("weapon_decoy",50),
+                _ => ((bot.Slot+rules.TotalRoundsPlayed)%4) switch
+                {
+                    0 => ("weapon_smokegrenade",300),
+                    1 => ("weapon_flashbang",200),
+                    2 => ("weapon_hegrenade",300),
+                    _ => bot.TeamNum==3 ? ("weapon_incgrenade",600) : ("weapon_molotov",400)
+                }
             };
-            if (wallet.Account<item.Price) item=("weapon_flashbang",200);
+            if (!recordedNeed && wallet.Account<item.Price) item=("weapon_flashbang",200);
             if (wallet.Account<item.Price || bot.GiveNamedItem<CCSWeaponBase>(item.Name) is not {IsValid:true}) continue;
             Charge(bot,item.Price);
             utilityPurchases++;

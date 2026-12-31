@@ -16,7 +16,7 @@ namespace BotCrosshair;
 public sealed partial class BotCrosshair : BasePlugin
 {
     public override string ModuleName => "BotCrosshair";
-    public override string ModuleVersion => "2.30.0";
+    public override string ModuleVersion => "2.31.0";
     public override string ModuleAuthor => "Lks-deep";
     public override string ModuleDescription => "Route-aware weapon selection and corner checks for CS2 bots";
 
@@ -251,6 +251,19 @@ public sealed partial class BotCrosshair : BasePlugin
         });
         RegisterEventHandler<EventGrenadeThrown>((ev, _) =>
         {
+            if (ev.Userid is { IsValid: true, IsBot: true } replayBot &&
+                testBotRuns.TryGetValue(replayBot.Slot, out var replayRun) && replayRun.Phase == TestBotPhase.Replaying)
+            {
+                testBotThrows++;
+                Logger.LogInformation("[Studio TestBot] {Bot} threw recorded {Weapon}", replayBot.PlayerName, ev.Weapon);
+            }            if (ev.Userid is { IsValid: true, IsBot: true } learnedBot &&
+                states.TryGetValue(learnedBot.Slot, out var learnedState) &&
+                learnedState.Follow is { ReleasedUtility: > 0 } learnedFollow && Server.CurrentTime <= learnedFollow.UtilityReleaseUntil)
+            {
+                learnedUtilityThrows++;
+                Logger.LogInformation("[Studio Learning] {Bot} threw recorded utility {Utility}",
+                    learnedBot.PlayerName, ev.Weapon);
+            }
             if (ev.Userid is { IsValid: true, IsBot: true } bot &&
                 states.TryGetValue(bot.Slot, out var state) && state.FlashStart > 0 &&
                 bot.PlayerPawn.Value?.Handle == state.Pawn &&
@@ -287,7 +300,15 @@ public sealed partial class BotCrosshair : BasePlugin
         dust2 = string.Equals(name, "de_dust2", StringComparison.OrdinalIgnoreCase);
         ReadSettings();
         ReadHabits();
+        StopAllTestBotRuns();
+        testBotCatalog = new();
+        testBotCatalogReady = false;
+        testBotCatalogMap = "";
+        readingTestBots = null;
+        reloadTestBots = false;
+        rejectedTestBotClips.Clear();
         if (studio.ApplyHabits) LoadRoutes();
+        if (studio.TestBotEnabled) LoadTestBotCatalog();
         captureOverride = null;
         captureOnce = false;
         retryCapture = 0;
@@ -358,7 +379,7 @@ public sealed partial class BotCrosshair : BasePlugin
             $"eco={ecoCalls} rifle_shares={sharedRifles} jump_checks={jumpChecks} opening_flashes={openingFlashes} " +
             $"native_tuned={nativeTuned} native_rejected={nativeRejected} shoulder_holds={shoulderHolds} " +
             $"spray_shots={sprayShots} tap_shots={tapShots} scout_shots={scoutShots} heard_steps={heardSteps} heard_shots={heardShots} heard_friendly={heardFriendlyShots} radar_contacts={radarContacts} loss_rotations={lossRotations} hop_cooldowns={repeatedHopsBlocked} lineup_throws={lineupThrows} repeeks={repeeks} " +
-            $"utility_calls={utilityCalls} door_grenades={openingDoorGrenades} hurt_support={hurtSupports} step_sync={stepSync} " +
+            $"utility_calls={utilityCalls} learned_utility_throws={learnedUtilityThrows} door_grenades={openingDoorGrenades} hurt_support={hurtSupports} step_sync={stepSync} " +
             $"rotate_orders={rotationsOrdered} retake_orders={retakesOrdered} retake_arrivals={retakeArrivals} bomb_recoveries={bombRecoveries} dropped_bomb_guards={droppedBombGuards} bomb_pickups={bombPickups} " +
             $"spawn_clips={routes.OpeningCount} spawn_starts={spawnStarts} spawn_ticks={spawnTicks} learned_runs={routes.Count} route_starts={routeStarts} route_ticks={routeTicks} route_jumps={routeJumps} learned_view_matches={learnedViewMatches} learned_view_ticks={learnedViewTicks} " +
             $"utility_purchases={utilityPurchases} lineup_requests={lineupRequests} inventory_throws={inventoryThrows} intent_chats={intentChats} round_chats={roundChats} site_entries={entryOrders} postplant_orders={postPlantOrders} split_orders={splitOrders} " +
@@ -374,6 +395,7 @@ public sealed partial class BotCrosshair : BasePlugin
         pendingLineups.Clear();
         StopAllTaunts();
         StopPlayback("回合或地图已切换");
+        if (!preserveOpenings) StopAllTestBotRuns();
         reports.Clear();
         smokes.Clear();
         foreach (int slot in states.Keys.ToArray()) Release(slot);
@@ -422,6 +444,7 @@ public sealed partial class BotCrosshair : BasePlugin
                 if (now > pair.Value.Until) pendingLineups.Remove(pair.Key);
         UpdateCapture();
         UpdatePlayback();
+        UpdateTestBots(now, Utilities.GetGameRules());
         if (frozen)
         {
             if (roundOver) { RoundChat(now); UpdateTaunts(now); UpdateRoundKnives(now); return; }
@@ -430,6 +453,15 @@ public sealed partial class BotCrosshair : BasePlugin
             RunEconomyCheck(now);
             if (Utilities.GetGameRules() is { FreezePeriod:true, WarmupPeriod:false } rules)
             {
+                // Choose recorded spawn routes before the buy window closes so
+                // a recorded flash/smoke/molotov can be stocked without giving
+                // the bot infinite utility later in the round.
+                if (!freezeOpeningPrepared && RecordedMovement && studio.Allows("Spawn") && routes.OpeningCount>0 &&
+                    FreezeRemaining(now,rules)<=rules.FreezeTime-0.35f && FreezeRemaining(now,rules)>3f)
+                {
+                    PrepareOpeningAssignments();
+                    freezeOpeningPrepared=true;
+                }
                 BuyMissingUtility(now,rules);
                 CaptureFreezeFrame(now,rules);
                 if (studio.Warmup) TickFreeze(now,rules);

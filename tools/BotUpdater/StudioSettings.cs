@@ -46,6 +46,8 @@ namespace BotStudio
         public bool ApplyHabits { get; set; }
         public bool LearningRouteMigrated { get; set; }
         public bool FreezeHabits { get; set; }
+        public bool TestBotEnabled { get; set; }
+        public string TestBotName { get; set; }
         public bool LocalPlayerSkins { get; set; }
         public Dictionary<string, Loadout> Profiles { get; set; }
         public Dictionary<string, int> Tuning { get; set; }
@@ -71,7 +73,9 @@ namespace BotStudio
             DropKey = "F7";
             ItemDropKey = "F8";
             ItemDropKnives = new List<int>();
+            TestBotName = "donk";
             KnifeDrop = Warmup = Inspect = Peeks = SpinJump = RunWithKnife = true;
+            FreezeHabits = true;
         }
 
         public int Value(string key) { return TuningCatalog.Read(Tuning, key); }
@@ -112,6 +116,7 @@ namespace BotStudio
         {
             if (!File.Exists(path)) return new StudioSettings();
             string json = File.ReadAllText(path);
+            bool legacySettings = json.IndexOf("\"TestBotName\"", StringComparison.Ordinal) < 0;
 #if NETFRAMEWORK
             var value = new JavaScriptSerializer().Deserialize<StudioSettings>(json);
 #else
@@ -122,8 +127,12 @@ namespace BotStudio
             value.Profiles = new Dictionary<string, Loadout>(value.Profiles, StringComparer.OrdinalIgnoreCase);
             if (value.RemovedRules == null) value.RemovedRules = new List<string>();
             if (value.Tuning == null) value.Tuning = new Dictionary<string, int>();
+            if (legacySettings) value.FreezeHabits = true;
             if (string.IsNullOrWhiteSpace(value.ItemDropKey)) value.ItemDropKey = "F8";
             if (value.ItemDropKnives == null) value.ItemDropKnives = new List<int>();
+            if (string.IsNullOrWhiteSpace(value.TestBotName)) value.TestBotName = "donk";
+            value.TestBotName = value.TestBotName.Trim();
+            if (value.TestBotName.Length > 64) value.TestBotName = value.TestBotName.Substring(0, 64);
             foreach (var profile in value.Profiles.Values) Validate(profile);
             Validate(value.Defaults);
             if (value.LocalPlayer == null) value.LocalPlayer = new Loadout();

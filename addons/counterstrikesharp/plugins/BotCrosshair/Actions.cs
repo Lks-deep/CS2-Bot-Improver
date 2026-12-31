@@ -167,30 +167,39 @@ public sealed partial class BotCrosshair
         {
             var human = roster.FirstOrDefault(p => !p.IsBot && p.PawnIsAlive && p.TeamNum == team.Key && p.PlayerPawn.Value?.AbsOrigin != null);
             Vector3? near = human?.PlayerPawn.Value?.AbsOrigin is {} at ? Position(at) : null;
-            var ordered = team.OrderBy(p => near is {} pos ? Vector3.DistanceSquared(Position(p.PlayerPawn.Value!.AbsOrigin!),pos) + Random.Shared.Next(0,18000) : Random.Shared.Next(0,18000)).ToArray();
-            float start=0, duration=available;
-            var recording = studio.FreezeHabits && studio.Allows("FreezeRecording")
-                ? FreezeRecording.Latest(FreezeFolder,SafeMap(Server.MapName),team.Key,available-0.03f) : null;
-            if (recording is { } take)
+            var ordered = team.Where(p => !IsTestBot(p))
+                .OrderBy(p => near is {} pos ? Vector3.DistanceSquared(Position(p.PlayerPawn.Value!.AbsOrigin!),pos) + Random.Shared.Next(0,18000) : Random.Shared.Next(0,18000)).ToArray();
+            if (ordered.Length == 0) continue;
+            var recordings = studio.FreezeHabits && studio.Allows("FreezeRecording")
+                ? FreezeRecording.Recent(FreezeFolder,SafeMap(Server.MapName),team.Key,available-0.03f,4) : [];
+            if (recordings.Count > 0)
             {
-                Vector3 origin=new(take.X,take.Y,take.Z);
-                var actor=ordered.MinBy(p=>Vector3.DistanceSquared(Position(p.PlayerPawn.Value!.AbsOrigin!),origin))!;
-                var pawn=actor.PlayerPawn.Value!;
-                float playbackStart=MathF.Min(take.Delay,available-take.Duration-0.025f);
-                float until=playbackStart+take.Duration;
-                warmupActors.Add(actor.Slot,new(pawn.EntityHandle.Raw,WarmupHabit.Recorded,now+playbackStart,now+until)
+                for (int i=0;i<ordered.Length;i++)
                 {
-                    Recording=take,
-                    AtRecordedSpawn=Vector3.DistanceSquared(Position(pawn.AbsOrigin!),origin)<32*32
-                });
-                starts.Add(playbackStart);
+                    var player=ordered[i];
+                    var pawn=player.PlayerPawn.Value!;
+                    var take=recordings[i % recordings.Count];
+                    Vector3 origin=new(take.X,take.Y,take.Z);
+                    float slack=MathF.Max(0,available-take.Duration-0.025f);
+                    float baseStart=MathF.Min(take.Delay,slack);
+                    // Reusing one clip on several teammates must not turn it into
+                    // a synchronized chorus. Keep every copy after the first at
+                    // a slightly different point in the countdown window.
+                    float jitter=i==0 ? 0 : Random.Shared.NextSingle()*MathF.Min(0.85f,slack*0.55f);
+                    float playbackStart=Math.Clamp(baseStart+jitter,0,slack);
+                    float until=playbackStart+take.Duration;
+                    warmupActors[player.Slot]=new(pawn.EntityHandle.Raw,WarmupHabit.Recorded,now+playbackStart,now+until)
+                    {
+                        Recording=take,
+                        AtRecordedSpawn=Vector3.DistanceSquared(Position(pawn.AbsOrigin!),origin)<32*32
+                    };
+                    starts.Add(playbackStart);
+                }
                 starts.Sort();
-                ordered=ordered.Where(p=>p.Slot!=actor.Slot).ToArray();
-                float before=playbackStart-0.22f, after=available-until-0.22f;
-                if (after>before) { start=until+0.22f; duration=after; }
-                else duration=before;
+                continue;
             }
-            int count = Math.Min(ordered.Length,recording==null ? 3 : 2);
+            float start=0, duration=available;
+            int count = Math.Min(ordered.Length,3);
             var looks = choices.Where(h => h is WarmupHabit.Sway or WarmupHabit.Look or WarmupHabit.Nod).ToList();
             var other = choices.Where(h => !looks.Contains(h)).ToArray();
             int viewSlots = Math.Min(2,count > 1 && choices.Contains(WarmupHabit.Switch) ? count-1 : count);

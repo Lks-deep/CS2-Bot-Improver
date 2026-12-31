@@ -27,6 +27,9 @@ public sealed partial class BotCrosshair
     private uint observedSpawnPawn;
     private HabitRecording.Point? observedSpawn, captureSpawn;
     private DateTime captureStartedAt;
+    private bool captureStartedInFreeze;
+    private int captureFreezeFrames;
+    private float? captureStartFreezeRemaining;
     private readonly List<HabitRecording.ActionEvent> captureEvents = new();
     private Dictionary<int, WeaponHabit> learned = new();
     private List<HabitRecording.Sight> sights = new();
@@ -38,6 +41,7 @@ public sealed partial class BotCrosshair
 
     private void RegisterHabits()
     {
+        RegisterTestBot();
         AddCommand("css_habit", "Practice recording: on, off, once, status", (p, cmd) =>
         {
             if (!Host(p)) return;
@@ -162,20 +166,26 @@ public sealed partial class BotCrosshair
                     sights = saved.Sights;
                     lastCapture = $"已保存 {saved.Name}（{saved.Frames} 帧）";
                     if (studio.ApplyHabits) LoadRoutes();
+                    if (studio.TestBotEnabled) LoadTestBotCatalog();
                 }
             }
             writing = null;
         }
-        if (!localPractice || controller == null) return;
+        if (!localPractice || controller == null || roundOver) return;
+        var rules = Utilities.GetGameRules();
+        if (rules is not { WarmupPeriod: false } || (frozen && rules.FreezePeriod == false)) return;
+        bool countdown = frozen && rules.FreezePeriod;
         if (captureSlot < 0 && (!captureOnce && !(captureOverride ?? studio.RecordHabits) ||
-            frozen || Server.CurrentTime < retryCapture)) return;
+            frozen && !countdown || Server.CurrentTime < retryCapture)) return;
         var p = Utilities.GetPlayerFromSlot(0);
         var pawn = p?.PlayerPawn.Value;
-        if (!Host(p) || p!.TeamNum is not (2 or 3) || !p.PawnIsAlive || pawn is not { IsValid: true } || frozen ||
+        if (!Host(p) || p!.TeamNum is not (2 or 3) || !p.PawnIsAlive || pawn is not { IsValid: true } || frozen && !countdown ||
             !captureManual && !captureOnce && !(captureOverride ?? studio.RecordHabits))
         { FinishCapture(); return; }
         if (captureSlot >= 0)
         {
+            if (captureStartedInFreeze && captureFreezeFrames == 0 && !frozen)
+                captureFreezeFrames = Math.Min(4096, controller.RecordedTickCount(0));
             if (capturePawn == pawn.EntityHandle.Raw && controller.IsRecording(0) && controller.RecordedTickCount(0) < 4096)
                 return;
             bool single = captureManual;
@@ -203,6 +213,9 @@ public sealed partial class BotCrosshair
         capturePawn = pawn.EntityHandle.Raw;
         captureMap = map;
         captureInterval = Server.TickInterval;
+        captureStartedInFreeze = countdown;
+        captureFreezeFrames = 0;
+        captureStartFreezeRemaining = countdown ? FreezeRemaining(Server.CurrentTime, rules) : null;
         shots.Clear();
     }
 
@@ -212,6 +225,8 @@ public sealed partial class BotCrosshair
         int slot = captureSlot;
         captureSlot = -1;
         captureManual = false;
+        if (captureStartedInFreeze && captureFreezeFrames == 0 && !frozen)
+            captureFreezeFrames = Math.Min(4096, controller.RecordedTickCount(slot));
         controller.StopRecord(slot);
         var clip = controller.GetClip(slot);
         if (clip == null || !HabitRecording.HasUsefulInput(clip, captureInterval, captureEvents))
@@ -225,7 +240,7 @@ public sealed partial class BotCrosshair
         lastCapture = $"正在写入 {name}（{clip.Ticks.Length} 帧）";
         float interval = captureInterval;
         var info = new HabitRecording.ClipInfo(1, map, captureSession, captureRound, captureTeam, captureStartedAt,
-            captureStart, interval, captureSpawn, captureEvents.ToArray());
+            captureStart, interval, captureSpawn, captureEvents.ToArray(), captureStartFreezeRemaining, captureFreezeFrames);
         var previous = writing;
         writing = Task.Run(async () =>
         {
